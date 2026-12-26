@@ -92,10 +92,15 @@ npm run build        # 前端 H5 生产构建 → frontend/dist
 | `npm run dev:local` | 不开隧道，本地开发 |
 | `npm run test:mongo` | 验证 MongoDB 连通 |
 | `node frontend/gen_icons.js` | 重新生成 TabBar 图标 |
-| `npm run deploy` | 部署到服务器（**请人工核对后自行执行**） |
-| `npm run rollback` | 回滚上一个版本 |
+| `npm run deploy -- --check` | 核对 SSH、源站与公网首页、健康接口，不发布文件 |
+| `npm run deploy` | 从已推送至 `origin/main` 的干净版本构建并发布 H5 |
+| `npm run rollback -- <备份ID>` | 按发布回执中的 `Rollback ID` 恢复 H5 |
 
 ## 部署架构
+
+发布目标为 https://chat.misaka12648.eu.org/ ，仅更新 `/www/wwwroot/happychat/frontend`。先备份至同级 `h5-backups/`，再逐个替换资源，最后原子替换首页。保留旧资源供已打开的页面加载。源站校验失败会尝试恢复，公网校验失败请核查缓存及回执后再决定是否回滚。备份不自动删除。
+
+本机使用 Node.js 22、Git、OpenSSH 和 curl，Linux 源站需要 Python 3 和 curl。默认使用 `~/.ssh/cloudcone_magpie_la` 和 `~/.ssh/known_hosts_magpie_la`，可通过 `HAPPYCHAT_SSH_KEY`、`HAPPYCHAT_KNOWN_HOSTS` 指定本机路径。指纹文件须预先核实，存在多条记录时设置 `HAPPYCHAT_SSH_HOST`。新命令不使用旧版 PM2 全栈部署或归档回滚流程，不操作数据库、后端服务与上传文件。
 
 ```
 浏览器 ──HTTPS──▶ Nginx
