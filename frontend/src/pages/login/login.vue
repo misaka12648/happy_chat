@@ -1,21 +1,7 @@
 <template>
-  <view class="login-container">
-    <!-- 背景装饰 -->
-    <view class="bg-decoration">
-      <view class="circle circle-1"></view>
-      <view class="circle circle-2"></view>
-      <view class="circle circle-3"></view>
-    </view>
-
-    <!-- Logo 区域 -->
-    <view class="logo-section">
-      <view class="logo-wrapper">
-        <view class="logo">
-          <text class="logo-text">H</text>
-        </view>
-      </view>
-      <text class="app-name">HappyChat</text>
-      <text class="app-slogan">与好友分享每一刻</text>
+  <view class="auth-page">
+    <view class="auth-header">
+      <AuthMark />
     </view>
 
     <!-- 登录表单 -->
@@ -41,10 +27,11 @@
         @confirm="handleLogin"
       />
 
-      <view class="btn-login-wrap">
+      <view class="submit">
         <GradientButton
           block
-          height="100rpx"
+          shadow="var(--shadow-primary)"
+          height="max(100rpx, 44px)"
           letter-spacing="4rpx"
           text="登 录"
           :loading="loading"
@@ -53,13 +40,12 @@
         />
       </view>
 
-      <view class="register-link" @click="goRegister">
+      <view class="auth-link" @click="goRegister">
         <text class="link-text">还没有账号？</text>
         <text class="link-action">立即注册</text>
       </view>
     </view>
 
-    <!-- 底部装饰 -->
     <view class="footer">
       <text class="footer-text">HappyChat © 2024</text>
     </view>
@@ -69,6 +55,7 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useUserStore } from '@/store/user';
+import AuthMark from '@/components/AuthMark/AuthMark.vue';
 import FormInput from '@/components/FormInput/FormInput.vue';
 import GradientButton from '@/components/GradientButton/GradientButton.vue';
 
@@ -107,176 +94,100 @@ const goRegister = () => {
 </script>
 
 <style scoped>
-.login-container {
+.auth-page {
   min-height: 100vh;
-  padding: 0 40rpx;
-  padding-top: 20rpx;
-  position: relative;
-  overflow: hidden;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
+  padding: max(32rpx, env(safe-area-inset-top)) 40rpx max(32rpx, env(safe-area-inset-bottom));
+  line-height: 1.5;
 }
 
-/* 背景装饰圆 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
+.auth-header {
+  position: relative;
   width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
+  margin: auto 0 40rpx;
 }
 
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.15;
-}
-
-.circle-1 {
-  width: 500rpx;
-  height: 500rpx;
-  background: var(--gradient-primary);
-  top: -100rpx;
-  right: -100rpx;
-  animation: float 6s ease-in-out infinite;
-}
-
-.circle-2 {
-  width: 400rpx;
-  height: 400rpx;
-  background: var(--color-secondary);
-  bottom: 200rpx;
-  left: -150rpx;
-  animation: float 8s ease-in-out infinite;
-}
-
-.circle-3 {
-  width: 300rpx;
-  height: 300rpx;
-  background: var(--color-primary);
-  bottom: -50rpx;
-  right: 100rpx;
-  animation: float 7s ease-in-out infinite;
-}
-
-/* Logo 区域 */
-.logo-section {
-  margin-top: 180rpx;
-  margin-bottom: 60rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  position: relative;
-  z-index: 1;
-}
-
-.logo-wrapper {
-  margin-bottom: 24rpx;
-}
-
-.logo {
-  width: 160rpx;
-  height: 160rpx;
-  background: var(--gradient-primary);
-  border-radius: 40rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 12rpx 40rpx rgba(255, 107, 107, 0.3);
-  animation: pulse 2s ease-in-out infinite;
-}
-
-.logo-text {
-  font-size: 72rpx;
-  font-weight: 700;
-  color: #FFFFFF;
-  text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.1);
-}
-
-.app-name {
-  font-size: 48rpx;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  margin-bottom: 12rpx;
-  letter-spacing: 2rpx;
-}
-
-.app-slogan {
-  font-size: 28rpx;
-  color: var(--color-text-secondary);
-  letter-spacing: 1rpx;
-}
-
-/* 表单卡片 */
 .form-card {
   width: 100%;
+  padding: 40rpx 36rpx 20rpx;
   background: var(--color-card);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 32rpx;
-  padding: 48rpx 40rpx;
-  box-shadow: 0 8rpx 40rpx rgba(0, 0, 0, 0.06);
   border: 1rpx solid var(--glass-border);
-  position: relative;
-  z-index: 1;
-  animation: slideUp 0.6s ease-out;
+  border-radius: var(--radius-lg);
+  backdrop-filter: var(--blur-md);
+  -webkit-backdrop-filter: var(--blur-md);
+  box-shadow: var(--shadow-card);
+  margin-bottom: auto;
 }
 
 .form-header {
-  margin-bottom: 48rpx;
+  margin-bottom: 32rpx;
+  color: var(--color-text-secondary);
+  font-size: 26rpx;
 }
 
 .form-title {
-  font-size: 40rpx;
+  display: block;
+  font-size: 36rpx;
   font-weight: 700;
   color: var(--color-text-primary);
-  display: block;
-  margin-bottom: 12rpx;
+  margin-bottom: 4rpx;
 }
 
-.form-subtitle {
-  font-size: 28rpx;
-  color: var(--color-text-secondary);
+.submit {
+  margin-top: 32rpx;
 }
 
-/* 登录按钮 */
-.btn-login-wrap {
-  margin-top: 16rpx;
-}
-
-/* 注册链接 */
-.register-link {
-  margin-top: 36rpx;
+.auth-link {
   display: flex;
   justify-content: center;
   align-items: center;
-}
-
-.link-text {
+  flex-wrap: wrap;
+  min-height: 44px;
+  margin-top: 12rpx;
   font-size: 28rpx;
   color: var(--color-text-secondary);
 }
 
 .link-action {
-  font-size: 28rpx;
-  color: var(--color-primary);
+  color: var(--color-action, var(--color-primary-dark));
   font-weight: 600;
   margin-left: 8rpx;
 }
 
-/* 底部 */
-.footer {
-  margin-top: auto;
-  margin-bottom: 60rpx;
-  position: relative;
-  z-index: 1;
+@media (prefers-reduced-motion: no-preference) {
+  .form-card {
+    animation: form-enter 280ms var(--ease-settle, ease-out);
+  }
+
+  @keyframes form-enter {
+    from { opacity: 0; transform: translateY(16rpx); }
+  }
 }
 
-.footer-text {
+@media (max-width: 360px) {
+  .auth-page { padding-inline: 24rpx; }
+  .form-card { padding-inline: 24rpx; }
+}
+
+@media (max-height: 740px) {
+  .auth-page {
+    padding-top: max(20rpx, env(safe-area-inset-top));
+    padding-bottom: max(20rpx, env(safe-area-inset-bottom));
+  }
+
+  .auth-header { margin-bottom: 24rpx; }
+  .form-card { padding-block: 24rpx 8rpx; }
+  .form-header { margin-bottom: 18rpx; }
+  .submit { margin-top: 20rpx; }
+  .auth-link { margin-top: 4rpx; }
+}
+
+.footer {
+  padding-top: 24rpx;
   font-size: 24rpx;
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
 }
 </style>

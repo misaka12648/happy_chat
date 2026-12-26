@@ -1,5 +1,5 @@
 <template>
-  <view class="state-view" :class="size === 'sm' ? 'sv--sm' : 'sv--lg'">
+  <view class="state-view" role="status" aria-live="polite" :class="size === 'sm' ? 'sv--sm' : 'sv--lg'">
     <!-- 加载中 -->
     <template v-if="state === 'loading'">
       <view class="sv-spinner"></view>
@@ -13,7 +13,7 @@
       </view>
       <text class="sv-title">{{ title }}</text>
       <text class="sv-subtitle" :class="{ 'sv-subtitle--gap': state === 'error' }">{{ subtitle }}</text>
-      <view v-if="state === 'error'" class="sv-retry" @click="$emit('retry')">
+      <view v-if="state === 'error'" class="sv-retry" role="button" tabindex="0" @keydown.enter="$emit('retry')" @click="$emit('retry')">
         <text class="sv-retry-text">{{ retryText }}</text>
       </view>
     </template>
@@ -46,7 +46,7 @@ defineEmits(['retry']);
   justify-content: center;
 }
 
-.sv--lg { padding: 200rpx 0; }
+.sv--lg { padding: min(200rpx, 16vh) 32rpx; text-align: center; }
 .sv--sm { padding: 60rpx 0; }
 
 /* 加载中 spinner（两种尺寸一致） */
@@ -71,6 +71,7 @@ defineEmits(['retry']);
 
 /* 图标圆底 */
 .sv-icon-wrapper {
+  animation: jelly .25s var(--ease-settle);
   border-radius: 50%;
   display: flex;
   align-items: center;

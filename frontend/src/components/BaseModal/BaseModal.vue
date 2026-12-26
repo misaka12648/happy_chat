@@ -1,7 +1,7 @@
 <template>
-  <transition name="base-modal" :duration="{ enter: 250, leave: 200 }">
+  <transition name="base-modal">
     <view v-if="visible" class="base-modal-mask" :style="{ zIndex }" @click="onMaskClick">
-      <view class="base-modal" :style="{ width }" role="dialog" aria-modal="true" :aria-label="title || '对话框'" @click.stop>
+      <view class="base-modal" tabindex="-1" ref="panel" :style="{ width }" role="dialog" aria-modal="true" :aria-label="title || '对话框'" @click.stop>
       <!-- 头部：优先使用 header 插槽，否则渲染 title -->
       <view v-if="hasHeaderSlot || title" class="base-modal-header">
         <slot name="header">
@@ -22,12 +22,14 @@
             <view
               v-if="showCancel"
               class="base-modal-btn base-modal-btn-cancel"
+              tabindex="0" role="button" @keydown.enter.prevent="onCancel"
               @click="onCancel"
             >
               <text class="base-modal-btn-text">{{ cancelText }}</text>
             </view>
             <view
               class="base-modal-btn base-modal-btn-confirm"
+              :tabindex="confirmDisabled ? -1 : 0" :aria-disabled="confirmDisabled" role="button" @keydown.enter.prevent="onConfirm"
               @click="onConfirm"
             >
               <text class="base-modal-btn-text base-modal-btn-text-confirm">{{ confirmText }}</text>
@@ -40,7 +42,7 @@
 </template>
 
 <script setup>
-import { useSlots, watch, onUnmounted } from 'vue';
+import { useSlots, ref, nextTick, watch, onUnmounted } from 'vue';
 
 const props = defineProps({
   // 是否显示（配合 v-model:visible 使用）
@@ -53,6 +55,7 @@ const props = defineProps({
   showCancel: { type: Boolean, default: true },
   cancelText: { type: String, default: '取消' },
   confirmText: { type: String, default: '确定' },
+  confirmDisabled: { type: Boolean, default: false },
   // 点击遮罩是否关闭
   maskClosable: { type: Boolean, default: true },
   // 弹窗宽度
@@ -62,6 +65,8 @@ const props = defineProps({
 
 const emit = defineEmits(['update:visible', 'confirm', 'cancel']);
 const slots = useSlots();
+const panel = ref(null);
+let trigger;
 const hasHeaderSlot = !!slots.header;
 
 const close = () => emit('update:visible', false);
@@ -80,7 +85,7 @@ const onCancel = () => {
 
 // 确认不自动关闭，交由父组件按需校验后再关闭（v-model:visible）
 const onConfirm = () => {
-  emit('confirm');
+  if (!props.confirmDisabled) emit('confirm');
 };
 
 // Esc 关闭弹窗（桌面习惯；与遮罩行为一致：maskClosable=false 时 Esc 也不关）
@@ -96,8 +101,18 @@ const onKeydown = (e) => {
 watch(() => props.visible, (v) => {
   // #ifdef H5
   if (typeof document === 'undefined') return;
-  if (v) document.addEventListener('keydown', onKeydown);
-  else document.removeEventListener('keydown', onKeydown);
+  if (v) {
+    trigger = document.activeElement;
+    document.addEventListener('keydown', onKeydown);
+    nextTick(() => {
+      const el = panel.value?.$el || panel.value;
+      if (props.visible && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    });
+  } else {
+    document.removeEventListener('keydown', onKeydown);
+    trigger?.focus?.({ preventScroll: true });
+    trigger = null;
+  }
   // #endif
 });
 
@@ -128,7 +143,13 @@ onUnmounted(() => {
   border-radius: 32rpx;
   overflow: hidden;
   box-shadow: 0 20rpx 60rpx rgba(0, 0, 0, 0.2);
-  animation: modalIn 0.25s ease;
+  display: flex;
+  flex-direction: column;
+  max-width: min(440px, calc(100% - 32px));
+  max-height: 90vh;
+  max-height: 90dvh;
+  outline: none;
+  transform-origin: center 80%;
 }
 
 /* 进出场过渡：遮罩淡入淡出，弹窗缩放进出场 */
@@ -138,6 +159,7 @@ onUnmounted(() => {
 
 .base-modal-leave-active {
   transition: opacity 0.2s ease;
+  pointer-events: none;
 }
 
 .base-modal-enter-from,
@@ -146,7 +168,7 @@ onUnmounted(() => {
 }
 
 .base-modal-enter-active .base-modal {
-  animation: modalIn 0.25s ease;
+  animation: modalIn .25s var(--ease-settle);
 }
 
 .base-modal-leave-active .base-modal {
@@ -156,7 +178,7 @@ onUnmounted(() => {
 @keyframes modalIn {
   from {
     opacity: 0;
-    transform: scale(0.92);
+    transform: perspective(900px) translateY(24rpx) rotateX(9deg) scale(.96);
   }
   to {
     opacity: 1;
@@ -187,6 +209,10 @@ onUnmounted(() => {
 }
 
 .base-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   padding: 8rpx 40rpx 24rpx;
 }
 
@@ -204,7 +230,10 @@ onUnmounted(() => {
   padding: 16rpx 40rpx 40rpx;
 }
 
+.base-modal-btn:active { transform: scale(.96); }
 .base-modal-btn {
+  min-height: 44px;
+  transition: transform .22s var(--ease-jelly);
   flex: 1;
   height: 88rpx;
   border-radius: 20rpx;
@@ -218,8 +247,14 @@ onUnmounted(() => {
 }
 
 .base-modal-btn-confirm {
-  background: var(--gradient-primary);
+  background: var(--gradient-action);
   box-shadow: 0 8rpx 20rpx rgba(255, 107, 107, 0.25);
+}
+
+.base-modal-btn-confirm[aria-disabled="true"] {
+  opacity: .5;
+  box-shadow: none;
+  pointer-events: none;
 }
 
 .base-modal-btn-text {

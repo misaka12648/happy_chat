@@ -1,16 +1,20 @@
 <template>
   <view class="contacts-page">
+    <view class="contacts-heading">
+      <text>通讯录</text>
+      <text v-if="friends.length" class="online-count">{{ onlineCount }} 人在线</text>
+    </view>
     <!-- 搜索栏 -->
     <SearchBar
       v-model="searchKeyword"
       placeholder="搜索用户"
       show-button
       input-height="80rpx"
-      @search="searchUsers"
+      @search="searchUsers()"
     />
 
     <!-- 发起群聊入口 -->
-    <view class="section group-entry" @click="openGroupModal">
+    <view class="section group-entry" role="button" tabindex="0" @keydown.enter="openGroupModal" @click="openGroupModal">
       <view class="group-entry-row">
         <view class="group-entry-icon">
           <uni-icons type="staff-filled" size="44rpx" color="#FFFFFF" />
@@ -70,8 +74,8 @@
       </view>
     </view>
 
-    <!-- 搜索结果（搜索中也展示本区，让 spinner 可见；无结果且不搜索时隐藏） -->
-    <view v-if="searchResults.length > 0 || searchSearching" class="section">
+    <!-- 搜索反馈保持在结果区，避免遮挡输入。 -->
+    <view v-if="searchResults.length > 0 || searchSearching || searchState" class="section">
       <view class="section-header">
         <view class="section-title-wrap">
           <text class="section-title">搜索结果</text>
@@ -79,6 +83,9 @@
           <view v-if="searchSearching" class="search-spinner"></view>
         </view>
       </view>
+      <StateView v-if="searchState" :state="searchState" size="sm"
+        :title="searchState === 'error' ? '搜索失败' : '未找到用户'"
+        :icon="searchState === 'error' ? '⚠️' : '🔍'" subtitle="请检查用户名或昵称" @retry="searchUsers()" />
       <view class="user-list">
         <view v-for="user in searchResults" :key="user._id" class="user-item">
           <view class="user-info">
@@ -191,12 +198,14 @@
       @touchstart="onIndexTouchStart"
       @touchmove.prevent="onIndexTouchMove"
       @touchend="onIndexTouchEnd"
+      @touchcancel="onIndexTouchEnd"
       @mousedown="onIndexMouseDown"
     >
       <text
         v-for="g in groupedFriends"
         :key="'idx-' + g.letter"
         class="letter-index-item"
+        :class="{ current: indexToastLetter === g.letter }"
         :data-letter="g.letter"
         @click="scrollToGroup(g.letter)"
       >{{ g.letter }}</text>
@@ -280,6 +289,7 @@
       title="发起群聊"
       width="640rpx"
       confirm-text="创建"
+      :confirm-disabled="!groupName.trim() || !selectedIds.length"
       @confirm="createGroup"
     >
       <view class="group-name-wrap">
@@ -326,7 +336,7 @@
 
 <script setup>
 import CallOverlay from '@/components/CallOverlay/CallOverlay.vue';
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { get, post, put, del } from '@/utils/request';
 import { useUserStore } from '@/store/user';
@@ -347,6 +357,7 @@ const searchKeyword = ref('');
 const searchResults = ref([]);
 // 好友与好友请求已迁入 Pinia（contactsStore），统一缓存 + TTL + 三态
 const friends = computed(() => contactsStore.friends);
+const onlineCount = computed(() => friends.value.filter(friend => friend.online).length);
 const pendingRequests = computed(() => contactsStore.pendingRequests);
 
 // ========== 拒绝好友请求的本地状态 ==========
@@ -403,7 +414,7 @@ const groupedFriends = computed(() => {
 const scrollToGroup = (letter) => {
   // #ifdef H5
   const el = document.getElementById('friend-group-' + letter);
-  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (el) el.scrollIntoView({ behavior: 'instant', block: 'start' });
   // #endif
 };
 
@@ -436,7 +447,7 @@ const letterFromPoint = (clientX, clientY) => {
 // #ifdef H5
 const selectLetterAt = (clientX, clientY) => {
   const letter = letterFromPoint(clientX, clientY);
-  if (letter) {
+  if (letter && letter !== indexToastLetter.value) {
     scrollToGroup(letter);
     showIndexToast(letter);
   }
@@ -581,49 +592,36 @@ onShow(() => {
 const searchSearching = ref(false); // 搜索中标记（结果标题旁小 spinner）
 let searchTimer = null;
 
-// 真正发请求的公共实现：kw 为发起时的关键词，返回时与最新值比对丢弃过期响应
-const runSearch = async (kw) => {
-  searchSearching.value = true;
-  try {
-    const res = await get('/api/users/search', { keyword: kw });
-    // 等待期间关键词可能又变了，只有仍一致才采纳结果，防止过期响应覆盖新结果
-    if (res.code === 200 && kw === searchKeyword.value.trim()) {
+// 同一关键词连续提交也只接收最新请求的结果。
+const searchState = ref('');
+let searchRevision = 0;
+const searchUsers = (delay = 0) => {
+  clearTimeout(searchTimer);
+  const revision = ++searchRevision;
+  const keyword = searchKeyword.value.trim();
+  searchState.value = '';
+  searchResults.value = [];
+  searchSearching.value = !!keyword;
+  if (!keyword) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const res = await get('/api/users/search', { keyword }, { silent: true });
+      if (revision !== searchRevision) return;
+      if (res.code !== 200) throw new Error('搜索失败');
       searchResults.value = res.data;
+      if (!res.data.length) searchState.value = 'empty';
+    } catch {
+      if (revision === searchRevision) searchState.value = 'error';
+    } finally {
+      if (revision === searchRevision) searchSearching.value = false;
     }
-  } catch (e) {
-    // 错误提示已由请求层统一处理
-    console.error('搜索失败:', e);
-  } finally {
-    // 仅当没有更新的关键词在等待时才熄灭 spinner，避免新一次搜索中途被旧响应关闭
-    if (kw === searchKeyword.value.trim()) searchSearching.value = false;
-  }
+  }, delay);
 };
-
-// 回车/点搜索按钮：清掉防抖计时器立即执行
-const searchUsers = () => {
+watch(searchKeyword, () => searchUsers(260));
+onUnmounted(() => {
+  searchRevision++;
   clearTimeout(searchTimer);
-  const kw = searchKeyword.value.trim();
-  if (!kw) {
-    searchResults.value = [];
-    searchSearching.value = false;
-    return;
-  }
-  runSearch(kw);
-};
-
-// 输入即搜：400ms 防抖；清空关键词时清掉旧结果并停止搜索
-watch(searchKeyword, (kw) => {
-  clearTimeout(searchTimer);
-  const q = kw.trim();
-  if (!q) {
-    searchResults.value = [];
-    searchSearching.value = false;
-    return;
-  }
-  searchSearching.value = true;
-  searchTimer = setTimeout(() => {
-    runSearch(q);
-  }, 400);
+  clearTimeout(indexToastTimer);
 });
 
 const sendFriendRequest = async (userId) => {
@@ -799,16 +797,39 @@ const cardDeleteFriend = () => {
 
 <style scoped>
 .contacts-page {
+  --search-height: calc(max(80rpx, 44px) + 32rpx);
+  padding-bottom: 36rpx;
   min-height: 100vh;
 }
+
+.contacts-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 32rpx 32rpx 8rpx;
+  min-height: max(116rpx, calc(44px + 40rpx));
+  font-size: 40rpx;
+  font-weight: 700;
+}
+.online-count {
+  font-size: 24rpx;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.request-info, .request-meta, .friend-info, .friend-meta, .user-info, .user-meta { min-width: 0; }
+.request-name, .user-name, .user-handle, .friend-name, .friend-status {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.request-actions, .user-item > :last-child { flex-shrink: 0; }
 
 /* 区块 */
 .section {
   margin-top: 20rpx;
   background: var(--color-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-radius: 28rpx;
+  border-radius: var(--radius-lg);
   margin-left: 24rpx;
   margin-right: 24rpx;
   padding: 28rpx;
@@ -914,7 +935,12 @@ const cardDeleteFriend = () => {
 
 /* 发起群聊入口 */
 .group-entry {
-  margin-top: 20rpx;
+  margin-top: 8rpx;
+  padding-block: 20rpx;
+  transition: transform .24s var(--ease-jelly);
+}
+.group-entry:active {
+  transform: scale(.98);
 }
 
 .group-entry-row {
@@ -1175,6 +1201,7 @@ const cardDeleteFriend = () => {
 }
 
 .check-circle.checked {
+  animation: jelly .24s var(--ease-settle);
   background: var(--color-primary);
   border-color: var(--color-primary);
 }
@@ -1187,6 +1214,7 @@ const cardDeleteFriend = () => {
 
 /* 字母分组容器 */
 .friend-group {
+  scroll-margin-top: var(--search-height);
   display: flex;
   flex-direction: column;
 }
@@ -1194,7 +1222,7 @@ const cardDeleteFriend = () => {
 /* 分组字母徽章：滚动时吸顶 */
 .group-letter-badge {
   position: sticky;
-  top: 0;
+  top: var(--search-height);
   z-index: 2;
   background: var(--color-quote-bg);
   backdrop-filter: blur(10px);
@@ -1214,7 +1242,9 @@ const cardDeleteFriend = () => {
 /* 右侧字母索引条：垂直居中悬浮，支持点击与滑动跳组 */
 .letter-index {
   position: fixed;
-  right: 6rpx;
+  right: max(4rpx, calc((100% - 480px) / 2));
+  max-height: 72dvh;
+  touch-action: none;
   top: 50%;
   transform: translateY(-50%);
   display: flex;
@@ -1234,7 +1264,17 @@ const cardDeleteFriend = () => {
   -webkit-user-select: none;
 }
 
+.letter-index-item.current {
+  color: var(--color-action);
+  background: var(--color-tint);
+  transform: scale(1.18);
+}
 .letter-index-item {
+  border-radius: var(--radius-full);
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  transition: transform .18s var(--ease-jelly);
   font-size: 20rpx;
   font-weight: 700;
   color: var(--color-text-tertiary);

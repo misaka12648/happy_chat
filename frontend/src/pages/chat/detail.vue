@@ -7,19 +7,20 @@
       </view>
       <view class="nav-title-wrap" @click="isGroup && openGroupInfo()">
         <text class="nav-title">{{ otherNickname || '聊天' }}</text>
-        <!-- 正在输入：三点跳动动画比静态省略号更有"实时"感 -->
-        <view v-if="peerTyping && !isGroup" class="nav-subtitle nav-subtitle-typing">
-          <text class="nav-subtitle-typing-text">对方正在输入</text>
-          <view class="typing-dots">
-            <view class="typing-dot"></view>
-            <view class="typing-dot"></view>
-            <view class="typing-dot"></view>
+        <view class="presence" :class="{ 'presence--typing': peerTyping && !isGroup }">
+          <view v-if="peerTyping && !isGroup" class="nav-subtitle nav-subtitle-typing">
+            <text class="nav-subtitle-typing-text">对方正在输入</text>
+            <view class="typing-dots">
+              <view class="typing-dot"></view>
+              <view class="typing-dot"></view>
+              <view class="typing-dot"></view>
+            </view>
           </view>
+          <text class="nav-subtitle" v-else-if="isGroup">{{ memberCount }} 人 · 群信息</text>
+          <text class="nav-subtitle nav-subtitle-online" v-else-if="otherOnline">● 在线</text>
+          <text class="nav-subtitle" v-else-if="otherLastSeen">最后在线 {{ formatListTime(otherLastSeen) }}</text>
+          <text class="nav-subtitle" v-else-if="otherUsername">@{{ otherUsername }}</text>
         </view>
-        <text class="nav-subtitle" v-else-if="isGroup">{{ memberCount }} 人 · 群信息</text>
-        <text class="nav-subtitle nav-subtitle-online" v-else-if="otherOnline">● 在线</text>
-        <text class="nav-subtitle" v-else-if="otherLastSeen">最后在线 {{ formatListTime(otherLastSeen) }}</text>
-        <text class="nav-subtitle" v-else-if="otherUsername">@{{ otherUsername }}</text>
       </view>
       <view class="nav-search-btn" aria-label="搜索聊天记录" @click="toggleSearch">
         <uni-icons type="search" size="40rpx" color="var(--color-nav-icon)" />
@@ -27,7 +28,7 @@
     </view>
 
     <!-- 会话内消息搜索面板 -->
-    <transition name="fade-up" :duration="{ enter: 220, leave: 220 }">
+    <transition name="fade-up">
       <view v-if="showSearch" class="search-panel">
         <view class="search-panel-input">
           <uni-icons type="search" size="20" color="var(--color-icon-muted)" />
@@ -89,7 +90,7 @@
     </transition>
 
     <!-- 消息列表（独立成层：回到底部按钮锚定此区域，点击空白收起面板） -->
-    <view class="list-area" @click="onMessageAreaClick">
+    <view ref="listArea" class="list-area" @click="onMessageAreaClick">
       <scroll-view
         class="message-list"
         scroll-y
@@ -287,7 +288,7 @@
           </view>
 
             <!-- 送达 / 已读回执（仅私聊中自己的消息，确认后显示；群聊无回执） -->
-            <transition name="fade" :duration="{ enter: 200, leave: 200 }">
+            <transition name="fade">
               <text
                 v-if="!isGroup && msg.sender._id === currentUserId && msg.status !== 'sending' && msg.status !== 'failed'"
                 class="msg-read-tag"
@@ -341,7 +342,7 @@
       </scroll-view>
 
       <!-- 回到底部 / 新消息提示（锚定消息区域底部，面板展开时自动位于其上） -->
-      <transition name="pop" :duration="{ enter: 200, leave: 150 }">
+      <transition name="pop">
         <view v-if="!isAtBottom" class="scroll-bottom-btn" @click="scrollToBottomManual">
           <text class="scroll-bottom-text">{{ newCount > 0 ? `↓ ${newCount} 条新消息` : '回到底部 ↓' }}</text>
         </view>
@@ -349,9 +350,9 @@
     </view>
 
     <!-- 长按上下文菜单 -->
-    <transition name="menu" :duration="{ enter: 180, leave: 150 }">
+    <transition name="menu">
       <view v-if="contextMenuMsg" class="menu-overlay" @click="closeContextMenu">
-        <view class="context-menu" :style="menuStyle" @click.stop>
+        <view ref="menuRef" class="context-menu" :style="menuStyle" @click.stop>
           <view v-if="!contextMenuMsg.recalled" class="reaction-strip">
             <text
               v-for="e in REACTION_EMOJIS"
@@ -526,7 +527,7 @@
     </view>
 
     <!-- 录音状态条：计时 + 实时音量波形 + 取消/结束按钮（结束不依赖已收起的功能面板） -->
-    <transition name="fade-up" :duration="{ enter: 220, leave: 220 }">
+    <transition name="fade-up">
       <view v-if="isRecording" class="recording-bar">
       <view class="recording-indicator">
         <view class="recording-dot"></view>
@@ -551,7 +552,7 @@
     </transition>
 
     <!-- @提及成员选择面板（群聊输入 @ 时出现） -->
-    <transition name="fade-up" :duration="{ enter: 220, leave: 220 }">
+    <transition name="fade-up">
       <view v-if="showMentionPicker && mentionCandidates.length" class="mention-picker">
         <view class="mention-picker-title">
           <text class="mention-picker-title-text">选择提醒的人</text>
@@ -596,8 +597,8 @@
       </view>
     </view>
 
-    <!-- 输入栏（面板展开时安全区改由面板承接，避免双份底部间距） -->
-    <view v-else class="input-bar" :class="{ 'input-bar--panel-open': showEmojiPanel || showActionPanel }">
+    <!-- 多选时保留富文本节点，避免丢失草稿、粘贴与键盘监听。 -->
+    <view v-show="!multiSelectMode" class="input-bar" :class="{ 'input-bar--panel-open': showEmojiPanel || showActionPanel, 'input-bar--ready': hasEditorContent }">
       <view
         class="action-btn"
         :class="{ 'action-btn--active': showEmojiPanel }"
@@ -615,99 +616,93 @@
           @input="onEditorInput"
         ></view>
       </view>
-      <!-- 有内容：发送按钮；无内容：功能面板入口（交叉过渡变形） -->
-      <transition name="fade-swap" mode="out-in" :duration="{ enter: 150, leave: 150 }">
-        <view
-          v-if="hasEditorContent"
-          key="send"
-          class="send-btn send-btn-active"
-          aria-label="发送"
-          @click="sendMessage"
-        >
-          <text class="send-text">发送</text>
-        </view>
-        <view v-else key="plus" class="action-btn action-btn-plus" :class="{ 'action-btn--active': showActionPanel }" aria-label="更多功能" @click="toggleActionPanel">
-          <uni-icons type="plus-filled" size="50rpx" color="#FF6B6B" />
-        </view>
-      </transition>
+      <!-- 同一个按钮随输入状态伸缩，点击始终命中当前操作 -->
+      <view
+        class="composer-action"
+        :class="{ 'composer-action--send': hasEditorContent, 'action-btn--active': showActionPanel }"
+        :aria-label="hasEditorContent ? '发送' : '更多功能'"
+        @click="hasEditorContent ? sendMessage() : toggleActionPanel()"
+      >
+        <text class="send-text">发送</text>
+        <view class="composer-plus"><uni-icons type="plus-filled" size="50rpx" color="var(--color-action, var(--color-primary))" /></view>
+      </view>
     </view>
 
-    <!-- 功能面板（微信式：位于输入栏下方；H5：mousedown.prevent 保持编辑器焦点与光标；
-         panelSwapping 时跳过动画，与表情面板瞬时互换不产生空档） -->
-    <transition :name="panelSwapping ? 'panel-none' : 'fade-up'" :duration="{ enter: 220, leave: 220 }">
-      <view v-if="showActionPanel" class="action-panel" @mousedown.prevent>
-      <view class="action-panel-item" @click="pickFromAlbum">
-        <view class="action-panel-icon"><uni-icons type="image" size="44rpx" color="#FF6B6B" /></view>
-        <text class="action-panel-label">相册</text>
-      </view>
-      <view class="action-panel-item" @click="pickByCamera">
-        <view class="action-panel-icon"><uni-icons type="camera-filled" size="44rpx" color="#A78BFA" /></view>
-        <text class="action-panel-label">拍摄</text>
-      </view>
-      <view class="action-panel-item" @click="pickVideo">
-        <view class="action-panel-icon"><uni-icons type="videocam-filled" size="44rpx" color="#34D399" /></view>
-        <text class="action-panel-label">视频</text>
-      </view>
-      <view class="action-panel-item" @click="startVoiceRecord">
-        <view class="action-panel-icon"><uni-icons type="mic-filled" size="44rpx" color="#FBBF24" /></view>
-        <text class="action-panel-label">语音</text>
-      </view>
-      <template v-if="!isGroup">
-        <view class="action-panel-item" @click="startCall('audio')">
-          <view class="action-panel-icon"><uni-icons type="phone-filled" size="44rpx" color="#34D399" /></view>
-          <text class="action-panel-label">语音通话</text>
+    <!-- 共用折叠高度，切换面板时保留输入焦点和安全区 -->
+    <view class="panel-fold" :class="{ 'panel-fold--emoji': showEmojiPanel, 'panel-fold--action': showActionPanel }">
+      <view class="panel-fold-inner">
+        <view class="action-panel" @mousedown.prevent>
+          <view class="action-panel-item" @click="pickFromAlbum">
+            <view class="action-panel-icon"><uni-icons type="image" size="44rpx" color="var(--color-primary)" /></view>
+            <text class="action-panel-label">相册</text>
+          </view>
+          <view class="action-panel-item" @click="pickByCamera">
+            <view class="action-panel-icon"><uni-icons type="camera-filled" size="44rpx" color="var(--color-secondary)" /></view>
+            <text class="action-panel-label">拍摄</text>
+          </view>
+          <view class="action-panel-item" @click="pickVideo">
+            <view class="action-panel-icon"><uni-icons type="videocam-filled" size="44rpx" color="var(--color-success)" /></view>
+            <text class="action-panel-label">视频</text>
+          </view>
+          <view class="action-panel-item" @click="startVoiceRecord">
+            <view class="action-panel-icon"><uni-icons type="mic-filled" size="44rpx" color="var(--color-warning)" /></view>
+            <text class="action-panel-label">语音</text>
+          </view>
+          <template v-if="!isGroup">
+            <view class="action-panel-item" @click="startCall('audio')">
+              <view class="action-panel-icon"><uni-icons type="phone-filled" size="44rpx" color="var(--color-success)" /></view>
+              <text class="action-panel-label">语音通话</text>
+            </view>
+            <view class="action-panel-item" @click="startCall('video')">
+              <view class="action-panel-icon"><uni-icons type="videocam-filled" size="44rpx" color="var(--color-secondary)" /></view>
+              <text class="action-panel-label">视频通话</text>
+            </view>
+          </template>
         </view>
-        <view class="action-panel-item" @click="startCall('video')">
-          <view class="action-panel-icon"><uni-icons type="videocam-filled" size="44rpx" color="#38BDF8" /></view>
-          <text class="action-panel-label">视频通话</text>
-        </view>
-      </template>
-    </view>
-    </transition>
-
-    <!-- 表情面板（微信式：位于输入栏下方；H5：mousedown.prevent 保持编辑器焦点与光标） -->
-    <transition :name="panelSwapping ? 'panel-none' : 'fade-up'" :duration="{ enter: 220, leave: 220 }">
-      <view v-if="showEmojiPanel" class="emoji-panel" @mousedown.prevent>
-        <template v-if="recentEmojis.length">
+      </view>
+      <view class="panel-fold-inner">
+        <view class="emoji-panel" @mousedown.prevent>
+          <template v-if="recentEmojis.length">
+            <view class="emoji-section">
+              <text class="emoji-section-label">最近使用</text>
+              <view class="emoji-grid">
+                <text
+                  v-for="(e, i) in recentEmojis"
+                  :key="'recent-' + i"
+                  class="emoji-item"
+                  @mousedown.prevent
+                  @click="insertEmoji(e)"
+                >{{ e }}</text>
+              </view>
+            </view>
+          </template>
           <view class="emoji-section">
-            <text class="emoji-section-label">最近使用</text>
+            <text class="emoji-section-label">笑脸与情感</text>
             <view class="emoji-grid">
               <text
-                v-for="(e, i) in recentEmojis"
-                :key="'recent-' + i"
+                v-for="(e, i) in EMOJI_FACE"
+                :key="'face-' + i"
                 class="emoji-item"
                 @mousedown.prevent
                 @click="insertEmoji(e)"
               >{{ e }}</text>
             </view>
           </view>
-        </template>
-        <view class="emoji-section">
-          <text class="emoji-section-label">笑脸与情感</text>
-          <view class="emoji-grid">
-            <text
-              v-for="(e, i) in EMOJI_FACE"
-              :key="'face-' + i"
-              class="emoji-item"
-              @mousedown.prevent
-              @click="insertEmoji(e)"
-            >{{ e }}</text>
-          </view>
-        </view>
-        <view class="emoji-section">
-          <text class="emoji-section-label">手势与符号</text>
-          <view class="emoji-grid">
-            <text
-              v-for="(e, i) in EMOJI_GESTURE"
-              :key="'gesture-' + i"
-              class="emoji-item"
-              @mousedown.prevent
-              @click="insertEmoji(e)"
-            >{{ e }}</text>
+          <view class="emoji-section">
+            <text class="emoji-section-label">手势与符号</text>
+            <view class="emoji-grid">
+              <text
+                v-for="(e, i) in EMOJI_GESTURE"
+                :key="'gesture-' + i"
+                class="emoji-item"
+                @mousedown.prevent
+                @click="insertEmoji(e)"
+              >{{ e }}</text>
+            </view>
           </view>
         </view>
       </view>
-    </transition>
+    </view>
   </view>
 
   <!-- 全局通话覆盖层 -->
@@ -737,6 +732,7 @@ const otherUsername = ref('');
 const currentUserId = ref('');
 const messages = ref([]);
 const editorRef = ref(null);
+const listArea = ref(null);
 const hasEditorContent = ref(false); // 编辑器是否有内容（控制发送按钮激活）
 const scrollToView = ref('');
 const hasMore = ref(true);
@@ -744,6 +740,7 @@ const page = ref(1);
 const selfAvatarText = ref('?');
 const selfAvatarGradient = ref('linear-gradient(135deg, #FF6B6B, #FFB88C)');
 const contextMenuMsg = ref(null);
+const menuRef = ref(null);
 const contextMenuPos = ref({ x: 0, y: 0 });
 const replyToMsg = ref(null);
 const collapsibleMsgs = ref(new Set());
@@ -946,6 +943,68 @@ const menuHideBatch = () => {
   hideModalVisible.value = true;
 };
 
+// #ifdef H5
+// 只取可见气泡的坐标，粒子独立于消息节点，确认后可立即更新列表。
+const particles = new Map();
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const clearParticles = () => {
+  particles.forEach(stop => stop());
+};
+reducedMotion.addEventListener?.('change', clearParticles);
+
+const dissolveMessages = (ids) => {
+  if (!ids.length || reducedMotion.matches || document.hidden || !Element.prototype.animate) return;
+  const list = listArea.value?.$el || listArea.value;
+  if (!list?.isConnected) return;
+  const clip = list.getBoundingClientRect();
+  if (!clip.width || !clip.height) return;
+  const navBottom = list.parentElement?.querySelector('.nav-bar')?.getBoundingClientRect().bottom || 0;
+  const areas = [];
+  for (const id of ids) {
+    if (areas.length + particles.size >= 3) break;
+    const bubble = document.getElementById('msg-' + id)?.querySelector('.bubble');
+    if (!bubble || !list.contains(bubble)) continue;
+    const rect = bubble.getBoundingClientRect();
+    const top = Math.max(rect.top, clip.top, navBottom);
+    const bottom = Math.min(rect.bottom, clip.bottom, window.innerHeight);
+    if (bottom <= top || !rect.width) continue;
+    areas.push({ left: rect.left, top, width: rect.width, height: bottom - top });
+  }
+  for (const area of areas) {
+    const layer = document.createElement('div');
+    layer.setAttribute('aria-hidden', 'true');
+    Object.assign(layer.style, {
+      position: 'fixed', pointerEvents: 'none', zIndex: '110',
+      left: `${area.left}px`, top: `${area.top}px`
+    });
+    document.body.appendChild(layer);
+    const timer = setTimeout(() => particles.get(layer)?.(), 420);
+    particles.set(layer, () => {
+      clearTimeout(timer);
+      layer.remove();
+      particles.delete(layer);
+    });
+    for (let i = 0; i < 18; i++) {
+      const dot = document.createElement('span');
+      const size = 3 + Math.random() * 4;
+      Object.assign(dot.style, {
+        position: 'absolute', borderRadius: '50%',
+        left: `${Math.random() * area.width}px`, top: `${Math.random() * area.height}px`,
+        width: `${size}px`, height: `${size}px`,
+        background: i % 3 ? 'var(--color-primary)' : 'var(--color-secondary)'
+      });
+      layer.appendChild(dot);
+      const dx = (Math.random() - 0.5) * 64;
+      const dy = -12 - Math.random() * 30;
+      dot.animate([
+        { opacity: 0.85, transform: 'scale(1)' },
+        { opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(0.2)` }
+      ], { duration: 260 + Math.random() * 140, easing: 'ease-out' });
+    }
+  }
+};
+// #endif
+
 const confirmHide = async () => {
   hideModalVisible.value = false;
   const ids = hideIds.value.filter(id => !String(id).startsWith('temp-'));
@@ -960,6 +1019,9 @@ const confirmHide = async () => {
   }
   const removedIds = ids.filter(id => !failedIds.includes(id));
   // 只有服务端确认成功的消息才从本地移除，避免失败后产生假状态
+  // #ifdef H5
+  dissolveMessages(removedIds);
+  // #endif
   messages.value = messages.value.filter(m => !removedIds.includes(m._id));
   chatStore.removeMessageLocal(conversationId.value, removedIds);
   if (multiSelectMode.value) exitMultiSelect();
@@ -1228,25 +1290,14 @@ const closePanels = () => {
   showActionPanel.value = false;
 };
 
-// 表情面板 / 功能面板：二者互斥。直接互换时跳过进出场动画——
-// 两个文档流面板先后播放 leave/enter 会造成布局"先塌再撑"的空档（用户实测反馈）
-const panelSwapping = ref(false);
-let panelSwapTimer = null;
-
 const toggleEmojiPanel = () => {
-  if (showActionPanel.value) panelSwapping.value = true;
   showActionPanel.value = false;
   showEmojiPanel.value = !showEmojiPanel.value;
-  clearTimeout(panelSwapTimer);
-  panelSwapTimer = setTimeout(() => { panelSwapping.value = false; }, 60);
 };
 
 const toggleActionPanel = () => {
-  if (showEmojiPanel.value) panelSwapping.value = true;
   showEmojiPanel.value = false;
   showActionPanel.value = !showActionPanel.value;
-  clearTimeout(panelSwapTimer);
-  panelSwapTimer = setTimeout(() => { panelSwapping.value = false; }, 60);
 };
 
 // 点击聊天区域（消息列表空白处）：收起表情/功能面板与@面板（微信式切回浏览态）
@@ -1461,6 +1512,7 @@ const goBack = () => {
 
 // 标志位：菜单刚打开时忽略遮罩层点击，防止松手触发的 click 关闭菜单
 let menuJustOpened = false;
+let menuTimer = null;
 
 // 长按消息弹出上下文菜单
 // 菜单模式：full 全功能菜单 / react 仅表情回应条（桌面悬停工具栏用）
@@ -1469,17 +1521,24 @@ const menuMode = ref('full');
 // 在指定区域附近打开上下文菜单
 const openMenuAt = (msg, rect, mode = 'full') => {
   menuMode.value = mode;
-  const menuW = mode === 'react' ? 300 : 80;
-  // 菜单项：复制(可选) + 回复 + 转发 + 多选 + 删除 + 撤回(可选)
-  const itemCount = 4 + (canCopy(msg) ? 1 : 0) + (canRecall(msg) ? 1 : 0);
-  const menuH = mode === 'react' ? 110 : itemCount * 50;
-  const posX = Math.min(rect.left + rect.width / 2 - menuW / 2, window.innerWidth - menuW - 10);
-  let posY = rect.top - menuH - 10;
-  if (posY < 10) posY = Math.min(rect.bottom + 10, window.innerHeight - menuH - 10);
-  contextMenuPos.value = { x: Math.max(10, posX), y: Math.max(10, posY) };
+  // 根据真实菜单尺寸定位，兼容不同屏宽、字体和可选操作数量。
+  nextTick(() => {
+    const menu = menuRef.value?.$el || menuRef.value;
+    if (!menu || contextMenuMsg.value?._id !== msg._id) return;
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const left = rect.left + (rect.width - width) / 2;
+    const above = rect.top - height - 10;
+    const top = above >= 10 ? above : rect.bottom + 10;
+    contextMenuPos.value = {
+      x: Math.max(10, Math.min(left, window.innerWidth - width - 10)),
+      y: Math.max(10, Math.min(top, window.innerHeight - height - 10))
+    };
+  });
   contextMenuMsg.value = msg;
   menuJustOpened = true;
-  setTimeout(() => { menuJustOpened = false; }, 300);
+  clearTimeout(menuTimer);
+  menuTimer = setTimeout(() => { menuJustOpened = false; }, 300);
 };
 
 const onLongPress = (e, msg) => {
@@ -1642,6 +1701,9 @@ const onMessageRecalled = (data) => {
   if (data.conversationId === conversationId.value) {
     const msg = messages.value.find(m => m._id === data.messageId);
     if (msg) {
+      // #ifdef H5
+      if (!msg.recalled) dissolveMessages([msg._id]);
+      // #endif
       msg.recalled = true;
       msg.recalledAt = data.recalledAt;
       msg.sender = { ...msg.sender, nickname: data.senderName, username: data.senderName };
@@ -1954,6 +2016,10 @@ onMounted(async () => {
 // 卸载前保存草稿（此时 DOM 仍在；清空或发送后为空即自动清除）
 onBeforeUnmount(() => {
   saveDraft();
+  // #ifdef H5
+  reducedMotion.removeEventListener?.('change', clearParticles);
+  clearParticles();
+  // #endif
 });
 
 onUnmounted(() => {
@@ -1973,7 +2039,8 @@ onUnmounted(() => {
   pendingTimers.forEach(t => clearTimeout(t));
   pendingTimers.clear();
   clearTimeout(draftSaveTimer);
-  clearTimeout(panelSwapTimer);
+  clearTimeout(peerTypingTimer);
+  clearTimeout(menuTimer);
   clearTimeout(pendingLocateTimer);
   pendingLocateMsgId = '';
   // 缓存本会话消息记录（含分页游标），下次进入可秒开、无需重新请求
@@ -2014,9 +2081,22 @@ const onReconnected = async () => {
   wsClient.markAsRead(undefined, conversationId.value);
 };
 
+// 仅实时收发进入动效，缓存回填、分页、重连和 ACK 替换沿用静态布局。
+const appendLiveMessage = (msg) => {
+  messages.value.push(msg);
+  // #ifdef H5
+  if (reducedMotion.matches || !isAtBottom.value) return;
+  nextTick(() => {
+    const row = document.getElementById('msg-' + msg._id);
+    const list = listArea.value?.$el || listArea.value;
+    if (row && list?.contains(row)) row.classList.add('message-item--live');
+  });
+  // #endif
+};
+
 const onNewMessage = (msg) => {
   if (msg.conversationId === conversationId.value) {
-    messages.value.push(msg);
+    appendLiveMessage(msg);
     if (isAtBottom.value) {
       scrollToBottom();
     } else {
@@ -2113,7 +2193,7 @@ const onMessageSent = (msg) => {
     } else {
       const exists = messages.value.find(m => m._id === msg._id);
       if (!exists) {
-        messages.value.push(msg);
+        appendLiveMessage(msg);
       }
     }
     scrollToBottom();
@@ -2297,7 +2377,7 @@ const sendTextMessage = (content, replyInfo = null) => {
     replyInfo,
     createdAt: new Date().toISOString()
   };
-  messages.value.push(tempMsg);
+  appendLiveMessage(tempMsg);
   scrollToBottom();
 
   // 发送消息（服务器确认后 onMessageSent 会替换临时消息；未连接/超时则标记失败可重发）
@@ -2324,7 +2404,7 @@ const sendImage = async (filePath) => {
     replyInfo,
     createdAt: new Date().toISOString()
   };
-  messages.value.push(tempMsg);
+  appendLiveMessage(tempMsg);
   scrollToBottom();
   try {
     const uploadRes = await upload('/api/upload', filePath, 'file', {
@@ -2723,7 +2803,7 @@ const sendVoiceMessage = async (blob, seconds) => {
         replyInfo,
         createdAt: new Date().toISOString()
       };
-      messages.value.push(tempMsg);
+      appendLiveMessage(tempMsg);
       scrollToBottom();
       sendWithAck(tempMsg, (cid) => wsClient.sendMessage(
         conversationId.value,
@@ -3159,7 +3239,7 @@ const sendMessage = async () => {
       replyInfo,
       createdAt: new Date().toISOString()
     };
-    messages.value.push(tempMsg);
+    appendLiveMessage(tempMsg);
     scrollToBottom();
 
     // 发送 RICH 消息（未连接/超时则标记失败可重发）
@@ -3201,7 +3281,7 @@ const chooseVideo = () => {
         replyInfo,
         createdAt: new Date().toISOString()
       };
-      messages.value.push(tempMsg);
+      appendLiveMessage(tempMsg);
       scrollToBottom();
       try {
         const uploadRes = await upload('/api/upload', filePath, 'file', {
@@ -3360,7 +3440,7 @@ const scrollToBottom = () => {
   justify-content: center;
   flex-shrink: 0;
   border-radius: 50%;
-  transition: background 0.2s ease;
+  transition: background 0.2s var(--ease-settle);
 }
 
 /* 按压反馈圈（双主题可见） */
@@ -3387,7 +3467,31 @@ const scrollToBottom = () => {
   white-space: nowrap;
 }
 
+.presence {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 0 8rpx;
+  border-radius: var(--radius-full);
+  transition: padding 220ms var(--ease-settle), background-color 180ms var(--ease-settle);
+}
+
+.presence--typing {
+  padding: 0 18rpx;
+  background: var(--color-quote-bg);
+  animation: presenceIn 220ms var(--ease-jelly);
+}
+
+@keyframes presenceIn {
+  from { transform: scaleX(0.86); }
+  to { transform: scaleX(1); }
+}
+
 .nav-subtitle {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 22rpx;
   color: var(--color-text-tertiary);
   margin-top: 2rpx;
@@ -3407,7 +3511,7 @@ const scrollToBottom = () => {
 
 .nav-subtitle-typing-text {
   font-size: 22rpx;
-  color: var(--color-success);
+  color: var(--color-action, var(--color-primary));
 }
 
 .typing-dots {
@@ -3421,7 +3525,7 @@ const scrollToBottom = () => {
   width: 8rpx;
   height: 8rpx;
   border-radius: 50%;
-  background: var(--color-success);
+  background: var(--color-action, var(--color-primary));
   animation: typingBounce 1.2s ease-in-out infinite;
 }
 
@@ -3430,7 +3534,7 @@ const scrollToBottom = () => {
 
 @keyframes typingBounce {
   0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
-  30% { transform: translateY(-10rpx); opacity: 1; }
+  30% { transform: translateY(-5rpx); opacity: 1; }
 }
 
 /* 群聊他人消息的发送者昵称 */
@@ -3469,6 +3573,7 @@ const scrollToBottom = () => {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom: 1rpx solid var(--color-border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   box-shadow: var(--shadow-md);
   z-index: 95;
   box-sizing: border-box;
@@ -3503,7 +3608,7 @@ const scrollToBottom = () => {
 
 .search-panel-go {
   padding: 8rpx 24rpx;
-  background: var(--gradient-primary);
+  background: var(--gradient-action, var(--gradient-primary));
   border-radius: 999rpx;
 }
 
@@ -3585,7 +3690,7 @@ const scrollToBottom = () => {
   margin-bottom: 8rpx;
   background: var(--color-card);
   border: 1rpx solid var(--glass-border);
-  transition: transform 0.15s ease;
+  transition: transform 0.15s var(--ease-settle);
 }
 
 .search-result-item:active {
@@ -3636,16 +3741,16 @@ const scrollToBottom = () => {
 .reaction-strip-emoji {
   font-size: 44rpx;
   padding: 6rpx;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s var(--ease-settle);
 }
 
 .reaction-strip-emoji:active {
-  transform: scale(1.3);
+  transform: scale(1.16);
 }
 
 .reaction-strip-divider {
   height: 1rpx;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--color-border);
   margin: 4rpx 0;
 }
 
@@ -3663,16 +3768,17 @@ const scrollToBottom = () => {
   padding: 4rpx 14rpx;
   background: var(--color-quote-bg);
   border: 2rpx solid transparent;
-  border-radius: 999rpx;
+  border-radius: var(--radius-full);
+  transition: transform 150ms var(--ease-jelly), border-color 150ms var(--ease-settle);
 }
 
 .reaction-chip:active {
-  transform: scale(0.92);
+  transform: scale(0.95);
 }
 
 .reaction-chip--mine {
-  background: rgba(255, 107, 107, 0.12);
-  border-color: var(--color-primary);
+  background: var(--color-quote-bg);
+  border-color: var(--color-action);
 }
 
 .reaction-chip-emoji {
@@ -3693,33 +3799,33 @@ const scrollToBottom = () => {
 
 .bubble-quickbar {
   position: absolute;
-  top: -30rpx;
+  top: 0;
   display: flex;
   align-items: center;
   gap: 4rpx;
-  padding: 4rpx 10rpx;
+  padding: 4rpx 6rpx;
   background: var(--color-nav);
   border: 1rpx solid var(--glass-border);
   border-radius: 999rpx;
   box-shadow: var(--shadow-sm);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s var(--ease-settle);
   z-index: 30;
 }
 
 /* 他人消息：工具栏在气泡右侧；自己消息：在左侧 */
 .bubble-quickbar {
-  left: calc(100% + 10rpx);
+  left: calc(100% + 6rpx);
 }
 
 .bubble-quickbar--self {
   left: auto;
-  right: calc(100% + 10rpx);
+  right: calc(100% + 6rpx);
 }
 
 /* 桌面悬停显示；触屏设备（无 hover 能力）隐藏 */
-.bubble:hover .bubble-quickbar,
+.bubble-col:hover .bubble-quickbar,
 .bubble-quickbar:hover {
   opacity: 1;
   pointer-events: auto;
@@ -3733,13 +3839,13 @@ const scrollToBottom = () => {
 
 .quickbar-btn {
   font-size: 26rpx;
-  padding: 4rpx 10rpx;
+  padding: 6rpx 8rpx;
   cursor: pointer;
   line-height: 1.4;
 }
 
 .quickbar-btn:active {
-  transform: scale(0.9);
+  transform: scale(0.95);
 }
 
 /* 消息列表区：独立成层，"回到底部"按钮锚定此区域（面板展开也始终位于其上） */
@@ -3850,8 +3956,6 @@ const scrollToBottom = () => {
   padding: 20rpx 24rpx;
   padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
   background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-top: 1rpx solid var(--color-border);
   flex-shrink: 0;
 }
@@ -3875,7 +3979,7 @@ const scrollToBottom = () => {
 }
 
 .ms-btn-primary {
-  background: var(--gradient-primary);
+  background: var(--gradient-action, var(--gradient-primary));
 }
 
 .ms-btn--disabled {
@@ -3974,12 +4078,11 @@ const scrollToBottom = () => {
 .bubble {
   max-width: 100%;
   background: var(--color-bubble);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-radius: 22rpx 22rpx 22rpx 8rpx;
+  box-sizing: border-box;
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
   padding: 20rpx 28rpx;
   position: relative;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-sm);
   border: 1rpx solid var(--glass-border);
 }
 
@@ -3995,11 +4098,20 @@ const scrollToBottom = () => {
   color: var(--color-secondary);
 }
 
+.message-item--grouped .bubble {
+  border-top-left-radius: var(--radius-sm);
+}
+
+.message-item--grouped .bubble-self {
+  border-top-left-radius: var(--radius-lg);
+  border-top-right-radius: var(--radius-sm);
+}
+
 .bubble-self {
-  background: linear-gradient(135deg, #FF6B6B 0%, #FF8E8E 100%);
+  background: var(--gradient-action, var(--gradient-primary));
   border: none;
-  border-radius: 22rpx 22rpx 8rpx 22rpx;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6rpx 18rpx rgba(255, 107, 107, 0.32);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .bubble-text {
@@ -4043,7 +4155,8 @@ const scrollToBottom = () => {
   width: 400rpx;
   max-width: 100%;
   height: 240rpx;
-  border-radius: 12rpx;
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
 /* 富文本消息 */
@@ -4057,7 +4170,7 @@ const scrollToBottom = () => {
 /* 面板/录音条：上滑淡入淡出 */
 .fade-up-enter-active,
 .fade-up-leave-active {
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition: opacity 0.22s var(--ease-settle), transform 0.22s var(--ease-settle);
 }
 
 .fade-up-enter-from,
@@ -4066,13 +4179,18 @@ const scrollToBottom = () => {
   transform: translateY(30rpx);
 }
 
+.search-panel.fade-up-enter-from,
+.search-panel.fade-up-leave-to {
+  transform: translate(-50%, -12rpx);
+}
+
 /* 悬浮按钮：缩放弹出 */
 .pop-enter-active {
-  transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity 0.2s var(--ease-settle), transform 0.2s var(--ease-jelly);
 }
 
 .pop-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition: opacity 0.15s var(--ease-settle), transform 0.15s var(--ease-settle);
 }
 
 .pop-enter-from,
@@ -4083,11 +4201,11 @@ const scrollToBottom = () => {
 
 /* 长按菜单：遮罩淡入淡出 + 菜单缩放 */
 .menu-enter-active {
-  transition: opacity 0.18s ease;
+  transition: opacity 0.18s var(--ease-settle);
 }
 
 .menu-leave-active {
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s var(--ease-settle);
 }
 
 .menu-enter-from,
@@ -4096,7 +4214,7 @@ const scrollToBottom = () => {
 }
 
 .menu-enter-active .context-menu {
-  animation: menuPop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: menuPop 0.18s var(--ease-jelly);
 }
 
 @keyframes menuPop {
@@ -4104,22 +4222,10 @@ const scrollToBottom = () => {
   to { transform: scale(1); }
 }
 
-/* 发送 ↔ ＋ 交叉变形 */
-.fade-swap-enter-active,
-.fade-swap-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.fade-swap-enter-from,
-.fade-swap-leave-to {
-  opacity: 0;
-  transform: scale(0.85);
-}
-
 /* 通用淡入淡出（回执标签等） */
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 0.2s var(--ease-settle);
 }
 
 .fade-enter-from,
@@ -4128,14 +4234,14 @@ const scrollToBottom = () => {
 }
 
 /* 新消息入场：轻微上浮淡入（v-for 插入时触发一次） */
-.message-item {
-  animation: msgIn 0.25s ease-out;
+.message-item--live {
+  animation: msgIn 0.22s var(--ease-settle);
 }
 
 @keyframes msgIn {
   from {
     opacity: 0;
-    transform: translateY(14rpx);
+    transform: translateY(8rpx);
   }
   to {
     opacity: 1;
@@ -4180,7 +4286,7 @@ const scrollToBottom = () => {
   align-items: center;
   gap: 16rpx;
   padding: 14rpx 8rpx;
-  border-radius: 16rpx;
+  border-radius: var(--radius-md);
 }
 
 .forward-item:active {
@@ -4216,8 +4322,8 @@ const scrollToBottom = () => {
   width: 100%;
   min-height: 120rpx;
   max-height: 240rpx;
-  background: var(--color-bg);
-  border-radius: 16rpx;
+  background: var(--color-input-bg);
+  border-radius: var(--radius-md);
   padding: 16rpx 20rpx;
   box-sizing: border-box;
   font-size: 26rpx;
@@ -4259,7 +4365,7 @@ const scrollToBottom = () => {
   width: 100%;
   height: 76rpx;
   background: var(--color-input-bg);
-  border-radius: 14rpx;
+  border-radius: var(--radius-md);
   padding: 0 20rpx;
   box-sizing: border-box;
   font-size: 28rpx;
@@ -4299,6 +4405,29 @@ const scrollToBottom = () => {
   align-items: center;
   gap: 14rpx;
   padding: 10rpx 4rpx;
+}
+
+.gi-member,
+.forward-item,
+.gi-btn,
+.gi-mini-btn,
+.search-history-chip,
+.search-panel-go,
+.ms-btn,
+.menu-item,
+.recording-cancel,
+.recording-send {
+  transition: transform 160ms var(--ease-settle), background-color 160ms var(--ease-settle);
+}
+
+.gi-member {
+  border-radius: var(--radius-md);
+}
+
+.gi-member:active,
+.gi-mini-btn:active {
+  background: var(--color-quote-bg);
+  transform: scale(0.98);
 }
 
 /* 成员头像容器（承载在线状态绿点） */
@@ -4354,7 +4483,7 @@ const scrollToBottom = () => {
 }
 
 .gi-btn-primary {
-  background: var(--gradient-primary);
+  background: var(--gradient-action, var(--gradient-primary));
 }
 
 .gi-btn-text {
@@ -4390,8 +4519,8 @@ const scrollToBottom = () => {
   gap: 10rpx;
   margin: 8rpx 0 4rpx;
   padding: 12rpx 20rpx;
-  background: rgba(255, 107, 107, 0.08);
-  border-radius: 14rpx;
+  background: var(--color-quote-bg);
+  border-radius: var(--radius-md);
 }
 
 .announcement-bar:active {
@@ -4425,9 +4554,9 @@ const scrollToBottom = () => {
   right: 0;
   bottom: 0;
   height: 5rpx;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--color-quote-bg);
   overflow: hidden;
-  border-radius: 0 0 16rpx 16rpx;
+  border-radius: var(--radius-full);
 }
 
 .voice-progress-fill {
@@ -4442,7 +4571,7 @@ const scrollToBottom = () => {
   align-items: center;
   gap: 12rpx;
   padding: 8rpx 4rpx;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s var(--ease-settle);
 }
 
 .voice-bubble:active {
@@ -4499,8 +4628,6 @@ const scrollToBottom = () => {
   padding: 16rpx 24rpx;
   padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
   background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-top: 1rpx solid var(--color-border);
   flex-shrink: 0;
 }
@@ -4582,7 +4709,7 @@ const scrollToBottom = () => {
   align-items: center;
   gap: 8rpx;
   padding: 14rpx 28rpx;
-  background: var(--gradient-primary);
+  background: var(--gradient-action, var(--gradient-primary));
   border-radius: 999rpx;
   box-shadow: var(--shadow-primary);
   flex-shrink: 0;
@@ -4650,7 +4777,7 @@ const scrollToBottom = () => {
 
 /* @提及高亮（群聊消息文本中的 @昵称） */
 .bubble-mention {
-  color: #FFD166;
+  color: var(--color-warning);
   font-weight: 700;
 }
 
@@ -4659,8 +4786,6 @@ const scrollToBottom = () => {
   max-height: 420rpx;
   overflow-y: auto;
   background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-top: 1rpx solid var(--color-border);
   z-index: 90;
   /* 与表情/功能面板同理：候选列表不可被压缩截断 */
@@ -4757,6 +4882,7 @@ const scrollToBottom = () => {
   -webkit-backdrop-filter: blur(20px);
   border-top: none;
   gap: 14rpx;
+  transition: padding-bottom 220ms var(--ease-settle);
   /* 视口高度紧张（移动端地址栏/软键盘）时禁止被 flex 压缩，收缩全由消息列表承担 */
   flex-shrink: 0;
 }
@@ -4785,11 +4911,9 @@ const scrollToBottom = () => {
   padding: 20rpx 24rpx;
   padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
   background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-top: 1rpx solid var(--color-border);
   /* 约可显示 5 行表情（80rpx/行），减少 48 个表情的滚动成本 */
-  max-height: 420rpx;
+  max-height: min(420rpx, 42vh);
   overflow-y: auto;
   /* 面板展开时高度不可被压缩（否则底行表情被截半），由消息列表让位 */
   flex-shrink: 0;
@@ -4822,7 +4946,7 @@ const scrollToBottom = () => {
   justify-content: center;
   font-size: 44rpx;
   border-radius: 12rpx;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s var(--ease-settle), transform 0.15s var(--ease-settle);
 }
 
 .emoji-item:active {
@@ -4841,20 +4965,56 @@ const scrollToBottom = () => {
 }
 
 /* 面板互换（表情↔功能）时跳过动画：文档流面板先后离场/入场会产生"空一下" */
-.panel-none-enter-active,
-.panel-none-leave-active {
-  transition: none;
+/* 双轨共用同一折叠进度，直接切换时一边展开、一边收起 */
+.panel-fold {
+  display: grid;
+  grid-template-rows: 0fr 0fr;
+  flex-shrink: 0;
+  transition: grid-template-rows 220ms var(--ease-settle);
+}
+
+.panel-fold--action { grid-template-rows: 1fr 0fr; }
+.panel-fold--emoji { grid-template-rows: 0fr 1fr; }
+
+.panel-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  transition: visibility 0s 220ms;
+}
+
+.panel-fold--action .panel-fold-inner:first-child,
+.panel-fold--emoji .panel-fold-inner:last-child {
+  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.action-panel,
+.emoji-panel {
+  transform-origin: top center;
+  transform: perspective(800rpx) rotateX(-16deg) scaleY(0.94);
+  opacity: 0;
+  transition: transform 220ms var(--ease-settle), opacity 160ms var(--ease-settle);
+}
+
+.panel-fold--action .action-panel,
+.panel-fold--emoji .emoji-panel {
+  transform: none;
+  opacity: 1;
 }
 
 /* 功能面板：宫格入口（微信式：位于输入栏下方，底部承接安全区） */
 .action-panel {
-  display: flex;
-  gap: 30rpx;
-  padding: 36rpx 40rpx;
-  padding-bottom: calc(36rpx + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24rpx 16rpx;
+  max-height: min(420rpx, 42vh);
+  overflow-y: auto;
+  padding: 28rpx 24rpx;
+  padding-bottom: calc(28rpx + env(safe-area-inset-bottom));
   background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border-top: 1rpx solid var(--color-border);
   flex-shrink: 0;
 }
@@ -4867,18 +5027,18 @@ const scrollToBottom = () => {
 }
 
 .action-panel-item:active .action-panel-icon {
-  transform: scale(0.92);
+  transform: scale(0.95);
 }
 
 .action-panel-icon {
   width: 104rpx;
   height: 104rpx;
-  border-radius: 28rpx;
+  border-radius: var(--radius-lg);
   background: var(--color-input-bg);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.15s ease;
+  transition: transform 0.15s var(--ease-settle);
 }
 
 .action-panel-label {
@@ -4886,34 +5046,67 @@ const scrollToBottom = () => {
   color: var(--color-text-secondary);
 }
 
-/* 功能面板入口按钮 */
-.action-btn-plus {
-  background: transparent;
-}
-
-.action-btn-plus:active {
-  transform: scale(0.9);
-}
-
-.action-btn {
+/* 表情与发送入口共用触控高度，编辑器焦点和光标保持原位 */
+.action-btn,
+.composer-action {
   width: 68rpx;
   height: 68rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--color-input-bg);
-  border-radius: 18rpx;
-  transition: all 0.2s ease;
+  border-radius: var(--radius-full);
+  transition: width 220ms var(--ease-jelly), transform 150ms var(--ease-settle),
+              background-color 180ms var(--ease-settle), box-shadow 180ms var(--ease-settle);
   flex-shrink: 0;
 }
 
-.action-btn:active {
-  transform: scale(0.92);
+.action-btn:active,
+.composer-action:active {
+  transform: scale(0.95);
 }
 
-/* 面板展开时按钮激活态：浅品牌底明示当前模式 */
 .action-btn--active {
-  background: rgba(255, 107, 107, 0.14);
+  background: var(--color-quote-bg);
+}
+
+.composer-action {
+  position: relative;
+  overflow: hidden;
+}
+
+.composer-action--send {
+  width: 122rpx;
+  background: var(--gradient-action, var(--gradient-primary));
+  box-shadow: var(--shadow-primary);
+}
+
+.composer-plus,
+.send-text {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 120ms var(--ease-settle), transform 200ms var(--ease-jelly);
+}
+
+.send-text {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #FFFFFF;
+  opacity: 0;
+  transform: scale(0.7);
+}
+
+.composer-action--send .send-text {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.composer-action--send .composer-plus {
+  opacity: 0;
+  transform: rotate(45deg) scale(0.5);
 }
 
 .input-wrapper {
@@ -4922,8 +5115,16 @@ const scrollToBottom = () => {
   max-height: 240rpx;
   overflow-y: auto;
   background: var(--color-input-bg);
-  border-radius: 18rpx;
+  border-radius: var(--radius-xl);
   padding: 0 20rpx;
+  min-width: 0;
+  transition: border-radius 220ms var(--ease-settle), box-shadow 180ms var(--ease-settle);
+}
+
+.input-wrapper:focus-within,
+.input-bar--ready .input-wrapper {
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 2rpx var(--color-border);
 }
 
 .msg-editor {
@@ -4952,34 +5153,6 @@ const scrollToBottom = () => {
   margin: 8rpx 0;
 }
 
-/* 发送按钮 */
-.send-btn {
-  height: 68rpx;
-  padding: 0 30rpx;
-  background: rgba(255, 107, 107, 0.35);
-  border-radius: 18rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: all 0.3s ease;
-}
-
-.send-btn-active {
-  background: var(--gradient-primary);
-  box-shadow: 0 4rpx 16rpx rgba(255, 107, 107, 0.3);
-}
-
-.send-btn-active:active {
-  transform: scale(0.95);
-}
-
-.send-text {
-  font-size: 28rpx;
-  font-weight: 600;
-  color: #FFFFFF;
-}
-
 /* ========== 长按上下文菜单 ========== */
 .menu-overlay {
   position: fixed;
@@ -4990,26 +5163,31 @@ const scrollToBottom = () => {
 
 .context-menu {
   position: fixed;
-  background: rgba(50, 50, 52, 0.96);
-  border-radius: 16rpx;
+  background: var(--color-modal);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
   padding: 8rpx 0;
-  min-width: 160rpx;
-  box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.2);
+  width: min(560rpx, calc(100vw - 20px));
+  max-height: calc(100vh - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  box-shadow: var(--shadow-lg);
 }
 
 .menu-item {
-  padding: 20rpx 32rpx;
+  padding: 18rpx 32rpx;
   font-size: 28rpx;
-  color: #FFFFFF;
+  color: var(--color-text-primary);
   text-align: center;
 }
 
 .menu-item:active {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--color-quote-bg);
 }
 
 .menu-item.danger {
-  color: #FF3B30;
+  color: var(--color-error);
 }
 
 /* ========== 撤回提示 ========== */
@@ -5217,7 +5395,7 @@ const scrollToBottom = () => {
 
 .msg-load-retry {
   padding: 14rpx 40rpx;
-  background: var(--gradient-primary);
+  background: var(--gradient-action, var(--gradient-primary));
   border-radius: 999rpx;
 }
 

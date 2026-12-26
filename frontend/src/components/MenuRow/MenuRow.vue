@@ -1,5 +1,5 @@
 <template>
-  <view class="menu-row" @click="$emit('click')">
+  <view class="menu-row" :tabindex="showArrow ? 0 : -1" :role="showArrow ? 'button' : undefined" @keydown.enter.self="$emit('click')" @click="$emit('click')">
     <view class="menu-icon-wrapper" :style="{ background: iconBg }">
       <uni-icons :type="icon" :size="iconSize" :color="iconColor" />
     </view>
@@ -33,8 +33,11 @@ defineEmits(['click']);
 .menu-row {
   display: flex;
   align-items: center;
-  padding: 28rpx 24rpx;
-  transition: all 0.2s ease;
+  padding: 22rpx 24rpx;
+  transition: background-color .14s ease;
+}
+.menu-row:active .menu-icon-wrapper {
+  transform: scale(.92);
 }
 
 .menu-row:active {
@@ -42,6 +45,8 @@ defineEmits(['click']);
 }
 
 .menu-icon-wrapper {
+  transition: transform .24s var(--ease-jelly);
+  flex-shrink: 0;
   width: 72rpx;
   height: 72rpx;
   border-radius: 20rpx;

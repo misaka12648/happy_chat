@@ -1,8 +1,8 @@
 <template>
-  <view v-if="call.isActive" class="call-overlay">
+  <view v-if="call.isActive" class="call-overlay" :class="{ 'call-overlay--video': call.isVideo, 'call-overlay--stream': call.isVideo && call.remoteStream }">
     <!-- 视频通话：远端全屏 + 本地小窗（容器内容由 JS 挂载原生 video，避免 uni-video 控制条） -->
-    <view v-if="call.isVideo" class="call-video"></view>
-    <view v-if="call.isVideo && call.localStream" class="call-video-local"></view>
+    <view v-if="call.isVideo" ref="remoteVideo" class="call-video"></view>
+    <view v-if="call.isVideo && call.localStream" ref="localVideo" class="call-video-local" :class="{ 'call-video-local--off': call.cameraOff }"></view>
 
     <!-- 语音通话 / 无远端画面时：对方头像（振铃等待时带扩散脉冲环，呼应铃声节奏） -->
     <view v-if="!call.isVideo || !call.remoteStream" class="call-audio-face" :class="{ 'call-audio-face--ringing': call.status === 'incoming' || call.status === 'outgoing' }">
@@ -59,11 +59,10 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onUnmounted } from 'vue';
+import { ref, computed, watch, watchPostEffect } from 'vue';
 import { useCallStore } from '@/store/call';
 import AppAvatar from '@/components/AppAvatar/AppAvatar.vue';
 import { getMediaUrl, getAvatarGradient, getAvatarText } from '@/utils/format';
-
 import { useContactsStore } from '@/store/contacts';
 
 const call = useCallStore();
@@ -77,37 +76,41 @@ const peerName = computed(() => {
   return call.peerInfo.nickname || call.peerInfo.username || '好友';
 });
 
-// 将媒体流挂到容器内的原生 video 元素（uni-video 不支持 srcObject，直接操作 DOM）
-const mountStream = (containerSel, stream) => {
-  // #ifdef H5
-  const box = document.querySelector(containerSel);
-  if (!box) return;
-  let v = box.querySelector('video');
-  if (!v) {
-    v = document.createElement('video');
-    v.autoplay = true;
-    v.playsInline = true;
-    v.muted = containerSel.includes('local');
-    box.appendChild(v);
-  }
-  if (v.srcObject !== stream) v.srcObject = stream;
-  v.play && v.play().catch(() => {});
-  // #endif
+const remoteVideo = ref(null);
+const localVideo = ref(null);
+
+// #ifdef H5
+// 绑定当前浮层的节点，路由切换后已接通的通话也能恢复画面。
+const watchStream = (target, stream) => {
+  watchPostEffect((onCleanup) => {
+    const box = target.value?.$el || target.value;
+    const source = stream();
+    if (!box || !source) return;
+    let video = box.querySelector('video');
+    if (!video) {
+      video = document.createElement('video');
+      video.autoplay = true;
+      video.playsInline = true;
+      video.muted = true;
+      box.appendChild(video);
+    }
+    video.srcObject = source;
+    video.play().catch(() => {});
+    onCleanup(() => { video.srcObject = null; });
+  });
 };
 
-watch(
-  () => [call.remoteStream, call.localStream, call.status],
-  () => {
-    if (call.remoteStream) mountStream('.call-video', call.remoteStream);
-    if (call.isVideo && call.localStream) mountStream('.call-video-local', call.localStream);
-  },
-  { flush: 'post' }
-);
+watchStream(remoteVideo, () => call.remoteStream);
+watchStream(localVideo, () => call.localStream);
+// #endif
 
-// 通话时长每秒刷新（startedAt 变化由 store 维护，这里用 ticker 驱动文案重算）
+// 只有已接通的通话需要计时，离开页面时由 Vue 清理计时器。
 const tick = ref(0);
-const ticker = setInterval(() => { tick.value++; }, 1000);
-onUnmounted(() => clearInterval(ticker));
+watch(() => call.status === 'connected' && call.connState === 'connected', (connected, _, onCleanup) => {
+  if (!connected) return;
+  const ticker = setInterval(() => { tick.value++; }, 1000);
+  onCleanup(() => clearInterval(ticker));
+}, { immediate: true });
 
 const stateText = computed(() => {
   void tick.value; // 依赖每秒 tick，驱动已接通时的时长刷新
@@ -131,44 +134,61 @@ const stateText = computed(() => {
   position: fixed;
   inset: 0;
   z-index: 99999;
-  background: var(--color-bg);
+  background: var(--color-bg-gradient);
   display: flex;
   flex-direction: column;
   align-items: center;
-  animation: callIn 0.25s ease-out;
+  animation: callIn 220ms var(--ease-settle);
 }
 
 @keyframes callIn {
-  from { opacity: 0; transform: scale(1.04); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.call-overlay--video {
+  background: #000;
 }
 
 .call-video,
-.call-video video {
+.call-video-local {
   position: absolute;
+  overflow: hidden;
+}
+
+.call-video {
   inset: 0;
+}
+
+.call-video :deep(video),
+.call-video-local :deep(video) {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #000000;
 }
 
-.call-video-local,
-.call-video-local video {
-  position: absolute;
+.call-video-local {
   right: 24rpx;
-  top: 120rpx;
-  width: 220rpx;
-  height: 300rpx;
-  border-radius: 24rpx;
-  object-fit: cover;
-  background: #000000;
+  top: calc(24rpx + env(safe-area-inset-top));
+  width: min(26vw, 220rpx);
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-lg);
   border: 2rpx solid rgba(255, 255, 255, 0.4);
+  box-shadow: var(--shadow-lg);
   z-index: 2;
 }
 
+.call-video-local--off :deep(video) {
+  visibility: hidden;
+}
+
+.call-video-local--off {
+  background: var(--color-card-solid);
+}
+
 .call-audio-face {
-  margin-top: 220rpx;
+  margin-top: clamp(72rpx, 17vh, 240rpx);
   position: relative;
   z-index: 1;
   border-radius: 50%;
@@ -181,8 +201,8 @@ const stateText = computed(() => {
   position: absolute;
   inset: -6rpx;
   border-radius: 50%;
-  border: 3rpx solid rgba(255, 107, 107, 0.45);
-  animation: callRing 1.8s ease-out infinite;
+  border: 3rpx solid var(--color-primary-light);
+  animation: callRing 1.8s var(--ease-settle) infinite;
   pointer-events: none;
 }
 
@@ -191,8 +211,8 @@ const stateText = computed(() => {
 }
 
 @keyframes callRing {
-  0% { transform: scale(1); opacity: 0.8; }
-  100% { transform: scale(1.5); opacity: 0; }
+  0% { transform: scale(1); opacity: 0.5; }
+  100% { transform: scale(1.42); opacity: 0; }
 }
 
 .call-info {
@@ -202,9 +222,35 @@ const stateText = computed(() => {
   flex-direction: column;
   align-items: center;
   margin-top: 40rpx;
+  max-width: 80%;
+  min-width: 0;
+}
+
+.call-overlay--video .call-info {
+  color: #fff;
+  text-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.65);
+}
+
+.call-overlay--stream .call-info {
+  align-self: flex-start;
+  align-items: flex-start;
+  margin: calc(34rpx + env(safe-area-inset-top)) 0 0 32rpx;
+  max-width: 58%;
+  padding: 16rpx 24rpx;
+  border-radius: var(--radius-lg);
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.call-overlay--video .call-name,
+.call-overlay--video .call-state {
+  color: inherit;
 }
 
 .call-name {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 44rpx;
   font-weight: 700;
   color: var(--color-text-primary);
@@ -212,57 +258,63 @@ const stateText = computed(() => {
 
 .call-state {
   font-size: 28rpx;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
   margin-top: 12rpx;
 }
 
 .call-actions {
   position: absolute;
-  bottom: calc(120rpx + env(safe-area-inset-bottom));
+  bottom: calc(min(10vh, 120rpx) + env(safe-area-inset-bottom));
   left: 0;
   right: 0;
   display: flex;
   justify-content: center;
-  gap: 90rpx;
+  gap: min(10vw, 90rpx);
   z-index: 3;
 }
 
 .call-btn {
-  width: 128rpx;
-  height: 128rpx;
+  width: min(128rpx, 18vw);
+  height: min(128rpx, 18vw);
   border-radius: 50%;
-  background: rgba(134, 134, 156, 0.55);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--color-text-secondary);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 6rpx;
-  transition: transform 0.15s ease;
+  transition: transform 150ms var(--ease-settle), background-color 180ms var(--ease-settle);
 }
 
 .call-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.95);
 }
 
 .call-btn-label {
-  font-size: 20rpx;
+  font-size: 22rpx;
   color: #FFFFFF;
 }
 
 .call-btn-danger {
-  background: linear-gradient(135deg, #FF6B6B, #E85555);
-  box-shadow: 0 8rpx 24rpx rgba(255, 107, 107, 0.4);
+  background: var(--color-primary-dark);
+  box-shadow: var(--shadow-primary);
 }
 
 .call-btn-ok {
-  background: linear-gradient(135deg, #34D399, #10B981);
-  box-shadow: 0 8rpx 24rpx rgba(52, 211, 153, 0.4);
+  background: var(--color-success);
+  box-shadow: var(--shadow-md);
 }
 
 .call-btn-off {
-  background: rgba(30, 30, 42, 0.7);
-  opacity: 0.9;
+  background: var(--color-secondary);
+  box-shadow: inset 0 0 0 3rpx rgba(255, 255, 255, 0.6);
+}
+
+@media (max-height: 460px) {
+  .call-audio-face { margin-top: 16rpx; transform: scale(0.75); }
+  .call-info { margin-top: 16rpx; }
+  .call-actions { bottom: calc(24rpx + env(safe-area-inset-bottom)); }
+  .call-btn { width: 106rpx; height: 106rpx; }
 }
 </style>

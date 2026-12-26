@@ -1,25 +1,17 @@
 <template>
-  <view class="register-container">
-    <!-- 背景装饰 -->
-    <view class="bg-decoration">
-      <view class="circle circle-1"></view>
-      <view class="circle circle-2"></view>
-    </view>
-
-    <!-- 头部 -->
-    <view class="header">
-      <view class="back-btn" @click="goLogin">
+  <view class="auth-page">
+    <view class="auth-header">
+      <AuthMark />
+      <view class="back-btn" aria-label="返回登录" @click="goLogin">
         <uni-icons type="left" size="36rpx" color="var(--color-nav-icon)" />
       </view>
-      <text class="header-title">创建账号</text>
-      <view class="header-placeholder"></view>
     </view>
 
     <!-- 注册表单 -->
     <view class="form-card">
       <view class="form-header">
-        <text class="form-title">加入 HappyChat</text>
-        <text class="form-subtitle">开始你的聊天之旅</text>
+        <text class="form-title">创建账号</text>
+        <text class="form-subtitle">加入 HappyChat，开始你的聊天之旅</text>
       </view>
 
       <FormInput
@@ -27,26 +19,25 @@
         icon="person"
         type="text"
         placeholder="用户名 (3-20个字符)"
-        margin-bottom="8rpx"
-        height="96rpx"
+        margin-bottom="0"
+        height="max(96rpx, 44px)"
         icon-size="32rpx"
         font-size="28rpx"
         @blur="onUsernameBlur"
       />
 
       <!-- 用户名可用性实时提示（失焦时检查） -->
-      <view v-if="usernameCheck.text" class="username-check">
+      <view class="username-check" aria-live="polite">
         <text class="username-check-text" :class="usernameCheck.available ? 'username-check-ok' : 'username-check-bad'">{{ usernameCheck.text }}</text>
       </view>
-      <view v-else class="username-check username-check-spacer"></view>
 
       <FormInput
         v-model="nickname"
         icon="star"
         type="text"
         placeholder="昵称 (选填)"
-        margin-bottom="24rpx"
-        height="96rpx"
+        margin-bottom="20rpx"
+        height="max(96rpx, 44px)"
         icon-size="32rpx"
         font-size="28rpx"
       />
@@ -56,20 +47,20 @@
         icon="locked"
         type="password"
         placeholder="密码 (至少6位)"
-        margin-bottom="24rpx"
-        height="96rpx"
+        margin-bottom="0"
+        height="max(96rpx, 44px)"
         icon-size="32rpx"
         font-size="28rpx"
       />
 
       <!-- 密码强度提示：长度 + 字符种类实时评估 -->
-      <view v-if="password" class="pwd-strength">
-        <view class="pwd-strength-bars">
-          <view class="pwd-bar" :class="{ 'pwd-bar-on pwd-bar-weak': strength === 1 }"></view>
-          <view class="pwd-bar" :class="{ 'pwd-bar-on pwd-bar-mid': strength === 2 }"></view>
+      <view class="pwd-strength">
+        <view v-if="password" class="pwd-strength-bars">
+          <view class="pwd-bar" :class="{ 'pwd-bar-on pwd-bar-weak': strength >= 1 }"></view>
+          <view class="pwd-bar" :class="{ 'pwd-bar-on pwd-bar-mid': strength >= 2 }"></view>
           <view class="pwd-bar" :class="{ 'pwd-bar-on pwd-bar-strong': strength >= 3 }"></view>
         </view>
-        <text class="pwd-strength-text" :class="'pwd-text-' + strength">{{ strengthLabel }}</text>
+        <text v-if="password" class="pwd-strength-text" :class="'pwd-text-' + strength">{{ strengthLabel }}</text>
       </view>
 
       <FormInput
@@ -77,8 +68,8 @@
         icon="locked"
         type="password"
         placeholder="确认密码"
-        margin-bottom="24rpx"
-        height="96rpx"
+        margin-bottom="0"
+        height="max(96rpx, 44px)"
         icon-size="32rpx"
         font-size="28rpx"
         @confirm="handleRegister"
@@ -89,10 +80,11 @@
         <text class="pwd-mismatch-text">两次输入的密码不一致</text>
       </view>
 
-      <view class="btn-register-wrap">
+      <view class="submit">
         <GradientButton
           block
-          height="96rpx"
+          shadow="var(--shadow-primary)"
+          height="max(96rpx, 44px)"
           letter-spacing="4rpx"
           text="注 册"
           :loading="loading"
@@ -101,7 +93,7 @@
         />
       </view>
 
-      <view class="login-link" @click="goLogin">
+      <view class="auth-link" @click="goLogin">
         <text class="link-text">已有账号？</text>
         <text class="link-action">返回登录</text>
       </view>
@@ -113,6 +105,7 @@
 import { ref, computed } from 'vue';
 import { useUserStore } from '@/store/user';
 import { get } from '@/utils/request';
+import AuthMark from '@/components/AuthMark/AuthMark.vue';
 import FormInput from '@/components/FormInput/FormInput.vue';
 import GradientButton from '@/components/GradientButton/GradientButton.vue';
 
@@ -214,21 +207,131 @@ const goLogin = () => {
 </script>
 
 <style scoped>
-.register-container {
+.auth-page {
   min-height: 100vh;
-  padding: 0 40rpx;
-  padding-top: 20rpx;
-  position: relative;
-  overflow: hidden;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: max(32rpx, env(safe-area-inset-top)) 40rpx max(32rpx, env(safe-area-inset-bottom));
+  line-height: 1.5;
 }
 
-/* ========== 密码强度条 ========== */
+.auth-header {
+  position: relative;
+  width: 100%;
+  margin: auto 0 40rpx;
+}
+
+.form-card {
+  width: 100%;
+  padding: 40rpx 36rpx 20rpx;
+  background: var(--color-card);
+  border: 1rpx solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: var(--blur-md);
+  -webkit-backdrop-filter: var(--blur-md);
+  box-shadow: var(--shadow-card);
+  margin-bottom: auto;
+}
+
+.form-header {
+  margin-bottom: 32rpx;
+  color: var(--color-text-secondary);
+  font-size: 26rpx;
+}
+
+.form-title {
+  display: block;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-bottom: 4rpx;
+}
+
+.submit {
+  margin-top: 32rpx;
+}
+
+.auth-link {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+  margin-top: 12rpx;
+  font-size: 28rpx;
+  color: var(--color-text-secondary);
+}
+
+.link-action {
+  color: var(--color-action, var(--color-primary-dark));
+  font-weight: 600;
+  margin-left: 8rpx;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .form-card {
+    animation: form-enter 280ms var(--ease-settle, ease-out);
+  }
+
+  @keyframes form-enter {
+    from { opacity: 0; transform: translateY(16rpx); }
+  }
+}
+
+@media (max-width: 360px) {
+  .auth-page { padding-inline: 24rpx; }
+  .form-card { padding-inline: 24rpx; }
+}
+
+@media (max-height: 740px) {
+  .auth-page {
+    padding-top: max(20rpx, env(safe-area-inset-top));
+    padding-bottom: max(20rpx, env(safe-area-inset-bottom));
+  }
+
+  .auth-header { margin-bottom: 24rpx; }
+  .form-card { padding-block: 24rpx 8rpx; }
+  .form-header { margin-bottom: 18rpx; }
+  .submit { margin-top: 20rpx; }
+  .auth-link { margin-top: 4rpx; }
+}
+
+.back-btn {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+}
+
+.back-btn:active { transform: scale(0.96); }
+
+.username-check,
+.pwd-strength,
+.pwd-mismatch {
+  padding: 4rpx 12rpx 0;
+  font-size: 24rpx;
+  overflow-wrap: anywhere;
+}
+
+.username-check,
+.pwd-strength {
+  min-height: 44rpx;
+  margin-bottom: 8rpx;
+}
+
 .pwd-strength {
   display: flex;
   align-items: center;
   gap: 16rpx;
-  margin: -8rpx 0 24rpx;
-  padding: 0 12rpx;
+  font-weight: 600;
 }
 
 .pwd-strength-bars {
@@ -240,180 +343,27 @@ const goLogin = () => {
 .pwd-bar {
   height: 8rpx;
   flex: 1;
-  border-radius: 4rpx;
+  border-radius: var(--radius-full);
   background: var(--color-toggle-off);
-  transition: background 0.25s ease;
+  transition: background-color 180ms;
 }
 
 .pwd-bar-on.pwd-bar-weak { background: var(--color-error); }
 .pwd-bar-on.pwd-bar-mid { background: var(--color-warning); }
 .pwd-bar-on.pwd-bar-strong { background: var(--color-success); }
 
-.pwd-strength-text {
-  font-size: 22rpx;
-  font-weight: 600;
-  flex-shrink: 0;
-}
+.username-check-bad,
+.pwd-mismatch,
+.pwd-text-0,
+.pwd-text-1 { color: var(--color-action, var(--color-primary-dark)); }
 
-.pwd-text-1 { color: var(--color-error); }
-.pwd-text-2 { color: var(--color-warning); }
-.pwd-text-3 { color: var(--color-success); }
+.username-check-ok,
+.pwd-text-2,
+.pwd-text-3 { color: var(--color-text-secondary); }
 
-/* 两次密码不一致提示 */
-.pwd-mismatch {
-  margin: -8rpx 0 24rpx;
-  padding: 0 12rpx;
-}
-
-.pwd-mismatch-text {
-  font-size: 22rpx;
-  color: var(--color-error);
-}
-
-/* 用户名可用性提示 */
-.username-check {
-  padding: 0 12rpx 12rpx;
-  min-height: 32rpx;
-}
-
-.username-check-spacer {
-  min-height: 20rpx;
-}
-
-.username-check-text {
-  font-size: 22rpx;
-}
-
-.username-check-ok {
-  color: var(--color-success);
-}
-
-.username-check-bad {
-  color: var(--color-error);
-}
-
-/* 背景装饰 */
-.bg-decoration {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.circle {
-  position: absolute;
-  border-radius: 50%;
-  opacity: 0.12;
-}
-
-.circle-1 {
-  width: 400rpx;
-  height: 400rpx;
-  background: var(--color-secondary);
-  top: -100rpx;
-  left: -100rpx;
-  animation: float 7s ease-in-out infinite;
-}
-
-.circle-2 {
-  width: 350rpx;
-  height: 350rpx;
-  background: var(--color-primary);
-  bottom: 100rpx;
-  right: -80rpx;
-  animation: float 9s ease-in-out infinite;
-}
-
-/* 头部 */
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 60rpx;
-  margin-bottom: 40rpx;
-  position: relative;
-  z-index: 1;
-}
-
-.back-btn {
-  width: 72rpx;
-  height: 72rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-card);
-  border-radius: 20rpx;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.header-title {
-  font-size: 34rpx;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.header-placeholder {
-  width: 72rpx;
-}
-
-/* 表单卡片 */
-.form-card {
-  width: 100%;
-  background: var(--color-card);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 32rpx;
-  padding: 48rpx 40rpx;
-  box-shadow: 0 8rpx 40rpx rgba(0, 0, 0, 0.06);
-  border: 1rpx solid var(--glass-border);
-  position: relative;
-  z-index: 1;
-  animation: slideUp 0.6s ease-out;
-}
-
-.form-header {
-  margin-bottom: 40rpx;
-}
-
-.form-title {
-  font-size: 40rpx;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  display: block;
-  margin-bottom: 12rpx;
-}
-
-.form-subtitle {
-  font-size: 28rpx;
-  color: var(--color-text-secondary);
-}
-
-/* 注册按钮 */
-.btn-register-wrap {
-  margin-top: 16rpx;
-}
-
-/* 登录链接 */
-.login-link {
-  margin-top: 32rpx;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-.link-text {
-  font-size: 28rpx;
-  color: var(--color-text-secondary);
-}
-
-.link-action {
-  font-size: 28rpx;
-  color: var(--color-primary);
-  font-weight: 600;
-  margin-left: 8rpx;
+@media (max-height: 740px) {
+  .auth-header { padding-left: 44px; }
+  .back-btn { top: 50%; transform: translateY(-50%); }
+  .back-btn:active { transform: translateY(-50%) scale(0.96); }
 }
 </style>

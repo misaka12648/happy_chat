@@ -13,10 +13,14 @@ const STATUS_STYLE_ID = 'hc-conn-status-style';
 const STATUS_STYLE = `
 .hc-conn-bar {
   position: fixed;
-  top: 0;
+  top: max(8px, env(safe-area-inset-top));
   left: 50%;
-  transform: translate(-50%, -110%);
-  width: min(480px, 100%);
+  transform: translate(-50%, -150%) scale(.65);
+  opacity: 0;
+  width: min(205px, 80vw);
+  border-radius: 99px;
+  overflow: hidden;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -26,20 +30,21 @@ const STATUS_STYLE = `
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   font-size: 12px;
   font-weight: 600;
-  color: #FFFFFF;
-  background: var(--color-error);
+  color: var(--day-swatch);
+  background: var(--night-swatch);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
   z-index: 9998;
-  transition: transform 0.3s ease, background 0.3s ease;
+  transition: transform .28s var(--ease-jelly), opacity .18s ease, width .24s var(--ease-settle);
   pointer-events: none;
 }
-.hc-conn-bar--show { transform: translate(-50%, 0); }
-.hc-conn-bar--ok { background: var(--color-success); }
+.hc-conn-bar--show { transform: translate(-50%, 0); opacity: 1; }
+.hc-conn-bar--ok { width: 118px; }
+.hc-conn-bar--ok::before { content: '✓'; color: var(--color-success); }
 .hc-conn-bar__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--color-error);
   animation: hc-conn-blink 1s ease-in-out infinite;
 }
 @keyframes hc-conn-blink {
@@ -72,6 +77,7 @@ const showDisconnected = () => {
   if (!barEl) {
     barEl = document.createElement('div');
     barEl.className = 'hc-conn-bar';
+    barEl.setAttribute('role', 'status');
     document.body.appendChild(barEl);
   }
   barEl.classList.remove('hc-conn-bar--ok');

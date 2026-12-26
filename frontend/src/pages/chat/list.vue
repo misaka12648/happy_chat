@@ -4,11 +4,11 @@
     <view class="list-header">
       <text class="list-title">消息</text>
       <view class="header-actions">
-        <view class="header-action-btn" aria-label="发起聊天" @click="onStartChat">
+        <view class="header-action-btn" role="button" tabindex="0" @keydown.enter="onStartChat" aria-label="发起聊天" @click="onStartChat">
           <uni-icons type="plusempty" size="22" color="var(--color-nav-icon)" />
         </view>
-        <view class="header-action-btn" aria-label="切换深色模式" @click="onToggleTheme">
-          <text class="theme-toggle-icon">{{ isDarkTheme ? '☀️' : '🌙' }}</text>
+        <view class="header-action-btn" role="button" tabindex="0" @keydown.enter="onToggleTheme" :aria-label="isDarkTheme ? '切换浅色模式' : '切换深色模式'" @click="onToggleTheme">
+          <view class="theme-toggle-icon" :class="{ daylight: isDarkTheme }" />
         </view>
       </view>
     </view>
@@ -18,7 +18,7 @@
 
     <!-- 全局消息搜索结果（有搜索词时置于最上方，不受会话过滤空态影响）；
          请求进行中也保留区块（msgSearching），让用户看到"正在搜"而非区块凭空消失 -->
-    <view v-if="searchKeyword && (msgSearching || msgResults.length)" class="conversation-list msg-search-section">
+    <view v-if="searchKeyword && (msgSearching || msgSearched || msgSearchFailed)" class="conversation-list msg-search-section">
       <view class="msg-search-header">
         <text class="msg-search-title">相关消息</text>
         <!-- 搜索中：标题右侧小 spinner + 文案，明确反馈请求进行中 -->
@@ -42,6 +42,7 @@
         </view>
         <text class="msg-search-time">{{ formatListTime(r.createdAt) }}</text>
       </view>
+      <view v-if="msgSearchFailed" class="msg-search-empty" role="button" tabindex="0" @click="retrySearch" @keydown.enter="retrySearch">搜索失败，点击重试</view>
       <!-- 本轮已搜完且零命中：明确"搜过但没搜到"，与"还没搜"区分（防抖/请求期间不显示） -->
       <view v-if="!msgSearching && msgSearched && !msgResults.length && searchKeyword" class="msg-search-empty">
         <text class="msg-search-empty-text">没有找到相关消息</text>
@@ -64,7 +65,7 @@
 
     <!-- 空态（无搜索词）：StateView 与引导按钮同显同隐，一步直达通讯录添加朋友 -->
     <view
-      v-else-if="viewState === 'ready' && filteredConversations.length === 0 && !searchKeyword"
+      v-else-if="viewState === 'ready' && filteredConversations.length === 0 && !searchKeyword.trim()"
       class="empty-state-wrap"
     >
       <StateView state="empty" icon="💬" title="暂无聊天记录" subtitle="去通讯录找朋友聊天吧" />
@@ -76,22 +77,21 @@
 
     <!-- 空态（有搜索词）：仅提示换关键词，结果反馈由上方"相关消息"区块承担 -->
     <StateView
-      v-else-if="filteredConversations.length === 0"
+      v-else-if="filteredConversations.length === 0 && !msgResults.length && msgSearched"
       state="empty"
       icon="🔍"
       title="未找到相关会话"
-      subtitle="换个关键词，或看看上方相关消息"
+      subtitle="换个关键词试试"
     />
 
     <!-- 会话列表 -->
     <view v-else class="conversation-list">
       <uni-swipe-action>
         <view
-          v-for="(conv, index) in shownConversations"
+          v-for="conv in shownConversations"
           :key="conv._id"
           class="conv-shadow"
           :class="{ 'conv-pinned': conv.pinned }"
-          :style="{ animationDelay: index * 0.05 + 's' }"
         >
           <uni-swipe-action-item class="conv-swipe-item">
             <view
@@ -226,10 +226,7 @@ const isDarkTheme = ref(resolveTheme(getThemeMode()) === 'dark');
 const onThemeChanged = (mode) => {
   isDarkTheme.value = resolveTheme(mode) === 'dark';
 };
-const onToggleTheme = () => {
-  const next = toggleTheme();
-  uni.showToast({ title: next === 'dark' ? '已切换至深色模式' : '已切换至浅色模式', icon: 'none' });
-};
+const onToggleTheme = () => toggleTheme();
 
 // 发起聊天入口（微信式 + 菜单）：群聊直达通讯录建群弹窗，加朋友直达搜索
 const onStartChat = () => {
@@ -280,8 +277,8 @@ const viewState = computed(() => {
 });
 
 const filteredConversations = computed(() => {
-  if (!searchKeyword.value) return conversations.value;
-  const keyword = searchKeyword.value.toLowerCase();
+  if (!searchKeyword.value.trim()) return conversations.value;
+  const keyword = searchKeyword.value.trim().toLowerCase();
   return conversations.value.filter(conv => {
     const name = displayName(conv).toLowerCase();
     const message = (conv.lastMessage || '').toLowerCase();
@@ -372,6 +369,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  clearTimeout(msgSearchTimer);
+  searchRevision++;
   uni.$off('theme-changed', onThemeChanged);
 });
 
@@ -416,35 +415,36 @@ const msgSearching = ref(false);
 // 本轮搜索是否已完成：请求 finally 置 true，关键词变化即复位。
 // 用于区分"搜完没有结果"与"还没开始搜"，驱动无结果文案的显隐
 const msgSearched = ref(false);
+const msgSearchFailed = ref(false);
 let msgSearchTimer = null;
+let searchRevision = 0;
 
-watch(searchKeyword, (kw) => {
+// 每一轮只有自己的结果能结束加载态，包括清空后再次输入相同词的情况。
+const searchMessages = (kw, delay) => {
   clearTimeout(msgSearchTimer);
-  const q = kw.trim();
-  // 关键词变化即进入新一轮：完成标记先复位，避免残留上一轮的"无结果"提示
+  const revision = ++searchRevision;
+  const keyword = kw.trim();
+  msgResults.value = [];
   msgSearched.value = false;
-  if (!q) {
-    msgResults.value = [];
-    msgSearching.value = false;
-    return;
-  }
+  msgSearchFailed.value = false;
+  msgSearching.value = !!keyword;
+  if (!keyword) return;
   msgSearchTimer = setTimeout(async () => {
-    // 防抖等待期不算"搜索中"，真正发起请求时才置 true（spinner 仅覆盖请求期间）
-    msgSearching.value = true;
     try {
-      const res = await get('/api/messages/search/global', { keyword: q, limit: 20 });
-      if (res.code === 200 && kw.trim() === searchKeyword.value.trim()) {
-        msgResults.value = res.data.messages;
-      }
-    } catch (e) {
-      console.error('全局消息搜索失败:', e);
-    } finally {
-      msgSearching.value = false;
-      // 无论成功失败都视为"已搜完"，零结果时才能展示无结果文案
+      const res = await get('/api/messages/search/global', { keyword, limit: 20 }, { silent: true });
+      if (revision !== searchRevision) return;
+      if (res.code !== 200) throw new Error('搜索失败');
+      msgResults.value = res.data.messages;
       msgSearched.value = true;
+    } catch {
+      if (revision === searchRevision) msgSearchFailed.value = true;
+    } finally {
+      if (revision === searchRevision) msgSearching.value = false;
     }
-  }, 400);
-});
+  }, delay);
+};
+const retrySearch = () => searchMessages(searchKeyword.value, 0);
+watch(searchKeyword, kw => searchMessages(kw, 260));
 
 const searchConvLabel = (r) => {
   const u = r.sender || {};
@@ -539,7 +539,7 @@ const openConvMenu = (e, conv) => {
   convMenu.value = {
     visible: true,
     x: Math.max(8, Math.min(x, window.innerWidth - 150)),
-    y: Math.max(8, Math.min(y, window.innerHeight - 150)),
+    y: Math.max(8, Math.min(y, window.innerHeight - 246)),
     conv
   };
   // #endif
@@ -659,8 +659,8 @@ const onToggleMute = async (conv) => {
 
 /* 头部圆形按钮（发起聊天 + 主题切换共用视觉） */
 .header-action-btn {
-  width: 72rpx;
-  height: 72rpx;
+  width: max(76rpx, 44px);
+  height: max(76rpx, 44px);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -670,7 +670,7 @@ const onToggleMute = async (conv) => {
   -webkit-backdrop-filter: blur(10px);
   border: 1rpx solid var(--glass-border);
   box-shadow: var(--shadow-sm);
-  transition: transform 0.15s ease;
+  transition: transform .25s var(--ease-jelly);
 }
 
 .header-action-btn:active {
@@ -678,8 +678,17 @@ const onToggleMute = async (conv) => {
 }
 
 .theme-toggle-icon {
-  font-size: 34rpx;
-  line-height: 1;
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 50%;
+  box-shadow: inset 10rpx -5rpx var(--color-nav-icon);
+  transform: rotate(-20deg);
+  transition: transform .25s var(--ease-settle);
+}
+.theme-toggle-icon.daylight {
+  background: var(--color-warning);
+  box-shadow: 0 0 0 5rpx var(--color-card-solid), 0 0 0 8rpx var(--color-warning);
+  transform: scale(.7);
 }
 
 /* 会话列表 */
@@ -687,13 +696,11 @@ const onToggleMute = async (conv) => {
   padding: 16rpx 24rpx;
 }
 
-/* 外层：只承载入场动画与四角圆润的阴影（不裁剪，阴影不受内层右侧直角影响） */
+/* 阴影留在裁剪层外，长列表无需逐行等待。 */
 .conv-shadow {
   border-radius: 28rpx;
-  margin-bottom: 20rpx;
-  box-shadow: var(--shadow-card);
-  animation: fadeIn 0.5s ease-out forwards;
-  opacity: 0;
+  margin-bottom: 12rpx;
+  box-shadow: var(--shadow-sm);
 }
 
 /* 内层裁剪层：左圆右直——删除面板的右上/右下始终为直角，随左滑实时从右侧滑入 */
@@ -704,7 +711,7 @@ const onToggleMute = async (conv) => {
 
 /* 置顶会话：微信式灰底区分（名字旁另有小旗标双重标识） */
 .conv-pinned .conversation-item {
-  background: var(--color-quote-bg);
+  background: var(--color-tint);
 }
 
 .conversation-item {
@@ -712,10 +719,9 @@ const onToggleMute = async (conv) => {
   align-items: center;
   width: 100%;
   box-sizing: border-box;
-  padding: 28rpx 24rpx;
-  background: var(--color-card);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  padding: 22rpx 24rpx;
+  background: var(--color-card-solid);
+  transition: background-color .15s ease;
   border-radius: 28rpx;
   border: 1rpx solid var(--glass-border);
   /* 展开时卡片右侧圆角与自身阴影落入间隙，形成深度；未展开时被外层裁剪不可见 */
@@ -812,8 +818,9 @@ const onToggleMute = async (conv) => {
 }
 
 .conv-avatar {
-  display: block;
+  transition: transform .24s var(--ease-jelly);
 }
+.conversation-item:active .conv-avatar { transform: scale(.94); }
 
 /* 在线状态小绿点（私聊） */
 .online-dot {
@@ -964,6 +971,10 @@ html.dark .online-dot {
 
 .conv-menu {
   position: fixed;
+  max-height: min(236px, calc(100dvh - 16px));
+  overflow-y: auto;
+  transform-origin: top left;
+  animation: menu-fold .19s var(--ease-settle);
   background: rgba(50, 50, 52, 0.96);
   border-radius: 16rpx;
   padding: 8rpx 0;
@@ -971,6 +982,9 @@ html.dark .online-dot {
   box-shadow: 0 8rpx 32rpx rgba(0, 0, 0, 0.2);
 }
 
+@keyframes menu-fold {
+  from { opacity: 0; transform: perspective(600px) rotateX(-14deg) scale(.96); }
+}
 .conv-menu-item {
   padding: 20rpx 36rpx;
 }
@@ -990,6 +1004,7 @@ html.dark .online-dot {
 
 /* 未读徽章 */
 .unread-badge {
+  animation: jelly .24s var(--ease-settle);
   background: var(--color-primary);
   border: 2rpx solid rgba(255, 255, 255, 0.85);
   border-radius: 20rpx;
@@ -1076,7 +1091,7 @@ html.dark .online-dot {
 
 /* 渐变引导按钮：负 margin 上移贴近插画（StateView lg 自带 200rpx 上下内边距） */
 .empty-add-btn {
-  margin-top: -120rpx;
+  margin-top: calc(36rpx - min(200rpx, 16vh));
   background: var(--gradient-primary);
   border-radius: 999rpx;
   padding: 16rpx 48rpx;

@@ -266,7 +266,21 @@ export const useCallStore = defineStore('call', {
         }
       };
       pc.ontrack = (e) => {
+        if (this._pc !== pc || !e.streams[0]) return;
         this.remoteStream = e.streams[0];
+        // #ifdef H5
+        // 多个常驻页面都有通话浮层，远端声音由通话本身统一播放。
+        if (e.track.kind === 'audio') {
+          const audio = this._remoteAudio || new Audio();
+          this._remoteAudio = audio;
+          audio.srcObject = this.remoteStream;
+          audio.play().catch(() => {
+            if (this._remoteAudio === audio) {
+              uni.showToast({ title: '无法播放通话声音，请检查浏览器权限', icon: 'none' });
+            }
+          });
+        }
+        // #endif
       };
       pc.onconnectionstatechange = () => {
         this.connState = pc.connectionState;
@@ -365,6 +379,13 @@ export const useCallStore = defineStore('call', {
         this.localStream.getTracks().forEach(t => t.stop());
         this.localStream = null;
       }
+      // #ifdef H5
+      if (this._remoteAudio) {
+        this._remoteAudio.pause();
+        this._remoteAudio.srcObject = null;
+        this._remoteAudio = null;
+      }
+      // #endif
       this.remoteStream = null;
       this.$patch({
         status: 'idle',

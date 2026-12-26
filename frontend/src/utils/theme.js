@@ -39,10 +39,7 @@ export const resolveTheme = (mode) => {
  */
 const applyTheme = (theme) => {
   // #ifdef H5
-  // 切换瞬间开启全局颜色过渡（App.vue 中 html.theme-transition 规则），450ms 后移除避免常驻开销
   const root = document.documentElement;
-  root.classList.add('theme-transition');
-  setTimeout(() => root.classList.remove('theme-transition'), 450);
   root.classList.toggle('dark', theme === 'dark');
   uni.setTabBarStyle({
     backgroundColor: theme === 'dark' ? '#1E1E2A' : '#FFFFFF',
@@ -54,12 +51,40 @@ const applyTheme = (theme) => {
   // #endif
 };
 
-/** 设置主题模式并立即生效；返回模式名 */
+// 连续选择时，过时的快照回调不能覆盖最后一次选择。
+let mirror = null;
+const switchTheme = (mode) => {
+  const update = () => {
+    const current = getThemeMode();
+    applyTheme(resolveTheme(current));
+    uni.$emit('theme-changed', current);
+  };
+  // #ifdef H5
+  mirror?.skipTransition();
+  const root = document.documentElement;
+  if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      root.classList.contains('dark') !== (resolveTheme(mode) === 'dark')) {
+    root.classList.add('theme-mirror');
+    const transition = document.startViewTransition(update);
+    // 快速反向会正常取消上一帧，浏览器此时会拒绝 ready。
+    transition.ready.catch(() => {});
+    mirror = transition;
+    transition.finished.finally(() => {
+      if (mirror !== transition) return;
+      mirror = null;
+      root.classList.remove('theme-mirror');
+    });
+    return;
+  }
+  // #endif
+  update();
+};
+
+/** 设置主题模式并返回模式名 */
 export const setThemeMode = (mode) => {
   if (mode !== 'system' && mode !== 'light' && mode !== 'dark') return getThemeMode();
   uni.setStorageSync(MODE_KEY, mode);
-  applyTheme(resolveTheme(mode));
-  uni.$emit('theme-changed', mode);
+  switchTheme(mode);
   return mode;
 };
 

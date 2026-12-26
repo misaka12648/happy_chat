@@ -2,6 +2,8 @@
   <view
     class="toggle-switch"
     :class="{ 'toggle-switch--on': checked, 'toggle-switch--disabled': disabled }"
+    role="switch" :aria-checked="checked" :aria-disabled="disabled" :tabindex="disabled ? -1 : 0"
+    @keydown.space.stop.prevent="onClick" @keydown.enter.stop="onClick"
     @click.stop="onClick"
   >
     <view class="toggle-thumb"></view>
@@ -53,7 +55,14 @@ const onClick = () => {
   border-radius: 50%;
   background: #FFFFFF;
   box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.2);
-  transition: transform 0.25s ease;
+  transition: transform .26s var(--ease-jelly), width .14s ease;
+}
+.toggle-switch:not(.toggle-switch--disabled):active .toggle-thumb {
+  width: 54rpx;
+  border-radius: var(--radius-full);
+}
+.toggle-switch--on:not(.toggle-switch--disabled):active .toggle-thumb {
+  transform: translateX(30rpx);
 }
 
 .toggle-switch--on .toggle-thumb {

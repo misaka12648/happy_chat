@@ -45,6 +45,8 @@
 		}
 	],
 	"globalStyle": {
+		"rpxCalcMaxDeviceWidth": 430,
+		"rpxCalcBaseDeviceWidth": 430,
 		"navigationStyle": "custom",
 		"navigationBarTextStyle": "white",
 		"navigationBarTitleText": "HappyChat",

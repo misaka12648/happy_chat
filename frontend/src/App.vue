@@ -120,6 +120,15 @@ export default {
 <style>
 /* ========== Warm Mist Design System ========== */
 :root {
+  --ease-settle: cubic-bezier(.2,.8,.22,1);
+  --ease-jelly: cubic-bezier(.22,1.55,.4,1);
+  --color-action: #B03952;
+  --color-tint: #FFF0ED;
+  --color-ring: rgba(230,86,108,.2);
+  --gradient-action: linear-gradient(115deg,#BD3F54,#95509C 85%);
+  --profile-cover: linear-gradient(125deg,#923C54,#654889);
+  --day-swatch: #FFFAF5;
+  --night-swatch: #282636;
   /* Primary Colors */
   --color-primary: #FF6B6B;
   --color-primary-light: #FF8E8E;
@@ -140,7 +149,7 @@ export default {
   --color-card-solid: #FFFFFF;
   --color-text-primary: #1A1A2E;
   --color-text-secondary: #6B7280;
-  --color-text-tertiary: #9CA3AF;
+  --color-text-tertiary: #737381;
   --color-border: rgba(0, 0, 0, 0.06);
 
   /* 桌面宽屏时容器两侧露出的页面背景 */
@@ -173,7 +182,7 @@ export default {
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.12);
   --shadow-primary: 0 4px 16px rgba(255, 107, 107, 0.3);
   /* 高级卡片阴影：贴地 + 环境 双层 */
-  --shadow-card: 0 1px 2px rgba(31, 38, 135, 0.04), 0 10rpx 30rpx rgba(31, 38, 135, 0.07);
+  --shadow-card: 0 1px 2px rgba(62,36,53,.04), 0 8rpx 28rpx rgba(62,36,53,.045);
   
   /* Border Radius */
   --radius-sm: 8rpx;
@@ -199,13 +208,17 @@ export default {
 /* ========== 深色模式（Warm Mist Night）========== */
 /* 在 :root 基础上整体覆盖中性色与玻璃层级；品牌色/渐变保持不变 */
 html.dark {
+  color-scheme: dark;
+  --color-action: #FF9EAA;
+  --color-tint: #42303D;
+  --profile-cover: linear-gradient(125deg,#623046,#383158);
   --color-bg: #14141C;
   /* 卡片比页面底亮一档并加强描边，保证浮起感与可读性 */
   --color-card: rgba(46, 46, 62, 0.92);
   --color-card-solid: #2A2A38;
   --color-text-primary: #F2F2F7;
   --color-text-secondary: #A8A8BA;
-  --color-text-tertiary: #8A8A9C;
+  --color-text-tertiary: #ABAABC;
   --color-border: rgba(255, 255, 255, 0.1);
 
   --color-nav: rgba(30, 30, 43, 0.95);
@@ -249,7 +262,6 @@ body::after {
   content: '';
   position: fixed;
   border-radius: 50%;
-  filter: blur(90px);
   z-index: -1;
   pointer-events: none;
 }
@@ -495,25 +507,57 @@ html.dark .uni-actionsheet-cell--default {
   color: var(--color-error) !important;
 }
 
-/* 主题切换时的全局颜色过渡（切换瞬间由 theme.js 加类，450ms 后移除） */
-html.theme-transition *,
-html.theme-transition *::before,
-html.theme-transition *::after {
-  transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease !important;
+/* 日夜交界从界面中轴向两边对称展开。 */
+html.theme-mirror::view-transition-old(root),
+html.theme-mirror::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: none;
+}
+html.theme-mirror::view-transition-new(root) {
+  animation: reveal-theme .3s var(--ease-settle) both;
+}
+@keyframes reveal-theme {
+  from { clip-path: inset(0 50%); filter: brightness(1.18); }
+  to { clip-path: inset(0); filter: brightness(1); }
+}
+
+@keyframes jelly {
+  0% { transform: scale(.84,1.08); }
+  55% { transform: scale(1.08,.94); }
+  100% { transform: scale(1); }
+}
+
+[tabindex="0"]:focus-visible, uni-button:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* ========== 桌面宽屏响应式：应用收窄为手机宽度居中 ========== */
-@media (min-width: 768px) {
+@media (min-width: 481px) {
   body {
     background: var(--color-page-side);
   }
 
   uni-app {
+    /* 让绝对定位的下拉刷新层以应用为基准，避免撑宽整个文档。 */
+    position: relative;
+    background: var(--color-bg);
     max-width: 480px;
     margin: 0 auto;
     min-height: 100vh;
     box-shadow: 0 0 60px rgba(0, 0, 0, 0.16);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   html.dark uni-app {
@@ -535,7 +579,18 @@ html.dark uni-tabbar .uni-tabbar {
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-html.dark uni-tabbar .uni-tabbar__label {
-  color: #6E6E80 !important;
+uni-tabbar .uni-tabbar__label {
+  color: var(--color-text-secondary) !important;
+}
+uni-tabbar .uni-tabbar__item:has(img[src*="-active"]) .uni-tabbar__label {
+  color: var(--color-action) !important;
+  font-weight: 600;
+}
+uni-tabbar .uni-tabbar__icon {
+  transition: transform .24s var(--ease-jelly);
+}
+uni-tabbar .uni-tabbar__item:active .uni-tabbar__icon {
+  transform: scale(.88);
+  transition-duration: .08s;
 }
 </style>

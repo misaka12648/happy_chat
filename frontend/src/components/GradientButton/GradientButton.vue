@@ -4,7 +4,7 @@
     :class="[`gradient-btn--${variant}`, { 'gradient-btn--block': block }]"
     :style="btnStyle"
     :loading="loading"
-    :disabled="disabled"
+    :disabled="disabled || loading"
     @click="$emit('click')"
   >
     <text class="gradient-btn__text" :style="{ fontSize, letterSpacing }">
@@ -61,7 +61,7 @@ const btnStyle = computed(() => {
   border: none;
   background: transparent;
   line-height: 1;
-  transition: all 0.3s ease;
+  transition: transform .26s var(--ease-jelly), opacity .16s ease;
 }
 
 .gradient-btn::after {
@@ -69,7 +69,7 @@ const btnStyle = computed(() => {
 }
 
 .gradient-btn--primary {
-  background: var(--gradient-primary);
+  background: var(--gradient-action);
 }
 
 .gradient-btn--success {
@@ -80,7 +80,8 @@ const btnStyle = computed(() => {
   width: 100%;
 }
 
-.gradient-btn:active {
+.gradient-btn:not([disabled]):active {
+  transition-duration: .08s;
   transform: scale(var(--gb-active-scale, 0.98));
 }
 

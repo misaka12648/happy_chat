@@ -53,6 +53,7 @@ const avatarStyle = computed(() => ({
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
+  isolation: isolate;
   box-sizing: border-box;
 }
 
@@ -62,6 +63,8 @@ const avatarStyle = computed(() => ({
 }
 
 .app-avatar__text {
+  line-height: 1;
+  white-space: nowrap;
   color: #FFFFFF;
   font-weight: 700;
   text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.1);

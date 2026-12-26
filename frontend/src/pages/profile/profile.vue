@@ -8,14 +8,14 @@
       </view>
       
       <view class="user-card">
-        <view class="avatar-wrapper" @click="changeAvatar">
+        <view class="avatar-wrapper" tabindex="0" role="button" aria-label="更换头像" @keydown.enter="changeAvatar" @click="changeAvatar">
           <AppAvatar
             :src="getMediaUrl(userInfo.avatar)"
             background="rgba(255, 255, 255, 0.3)"
             :text="avatarText"
-            size="160rpx"
+            size="136rpx"
             radius="50%"
-            font-size="64rpx"
+            font-size="52rpx"
             shadow="none"
             border="4rpx solid rgba(255, 255, 255, 0.5)"
             :blur="true"
@@ -72,7 +72,7 @@
           >
             <template #right>
               <text class="menu-value">{{ notifyStatusText }}</text>
-              <ToggleSwitch :checked="notifyOn" :disabled="!notifySupported" @change="handleNotificationSetting" />
+              <ToggleSwitch aria-label="消息通知" :checked="notifyOn" :disabled="!notifySupported" @change="handleNotificationSetting" />
             </template>
           </MenuRow>
 
@@ -103,7 +103,7 @@
             @click="handleToggleSound"
           >
             <template #right>
-              <ToggleSwitch :checked="soundOn" @change="handleToggleSound" />
+              <ToggleSwitch aria-label="消息提示音" :checked="soundOn" @change="handleToggleSound" />
             </template>
           </MenuRow>
 
@@ -338,6 +338,9 @@
           v-for="opt in THEME_OPTIONS"
           :key="opt.value"
           class="theme-option"
+          :class="[opt.value, { selected: themeMode === opt.value }]"
+          role="button" tabindex="0" :aria-pressed="themeMode === opt.value"
+          @keydown.enter="handleThemeSelect(opt.value)"
           @click="handleThemeSelect(opt.value)"
         >
           <text class="theme-option-label">{{ opt.label }}</text>
@@ -924,7 +927,10 @@ const confirmCrop = async () => {
 /* 头部渐变 */
 .profile-header {
   position: relative;
-  padding: 40rpx 40rpx 60rpx;
+  margin: 30rpx 28rpx 0;
+  padding: 44rpx 32rpx;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-md);
   overflow: hidden;
 }
 
@@ -934,14 +940,14 @@ const confirmCrop = async () => {
   left: 0;
   width: 100%;
   height: 100%;
-  background: var(--gradient-primary);
+  background: var(--profile-cover);
   z-index: 0;
 }
 
 .circle {
   position: absolute;
   border-radius: 50%;
-  opacity: 0.15;
+  opacity: .09;
 }
 
 .circle-1 {
@@ -956,8 +962,8 @@ const confirmCrop = async () => {
   width: 200rpx;
   height: 200rpx;
   background: #FFFFFF;
-  bottom: -30rpx;
-  left: 50rpx;
+  bottom: -85rpx;
+  right: 110rpx;
 }
 
 /* 用户卡片 */
@@ -965,13 +971,17 @@ const confirmCrop = async () => {
   position: relative;
   z-index: 1;
   display: flex;
-  flex-direction: column;
+  gap: 28rpx;
   align-items: center;
 }
 
 .avatar-wrapper {
   position: relative;
-  margin-bottom: 24rpx;
+  flex-shrink: 0;
+  transition: transform .26s var(--ease-jelly);
+}
+.avatar-wrapper:active {
+  transform: scale(.94);
 }
 
 .avatar-glow {
@@ -982,13 +992,18 @@ const confirmCrop = async () => {
   bottom: -10rpx;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.3) 0%, transparent 70%);
-  animation: pulse 3s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .user-meta {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  min-width: 0;
+}
+.nickname, .username {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 
 .nickname {
@@ -1009,7 +1024,7 @@ const confirmCrop = async () => {
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.75);
   margin-top: 8rpx;
-  max-width: 560rpx;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1062,9 +1077,27 @@ const confirmCrop = async () => {
 /* 菜单区域 */
 .menu-section {
   padding: 30rpx;
-  margin-top: -20rpx;
   position: relative;
+  margin-top: 12rpx;
   z-index: 2;
+}
+.profile-header::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  border: 1rpx solid var(--glass-border);
+}
+.menu-section::before {
+  content: '';
+  position: absolute;
+  inset: -12rpx 56rpx auto;
+  height: 14rpx;
+  border-radius: 0 0 24rpx 24rpx;
+  background: var(--profile-cover);
+  opacity: .18;
+  box-shadow: var(--shadow-card);
 }
 
 .menu-group {
@@ -1115,11 +1148,28 @@ const confirmCrop = async () => {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 24rpx 20rpx;
+  padding: 22rpx 54rpx 22rpx 82rpx;
   border-radius: 20rpx;
   transition: background 0.2s ease;
 }
 
+.theme-option::before {
+  content: '';
+  position: absolute;
+  left: 16rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46rpx;
+  height: 46rpx;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: linear-gradient(125deg, var(--day-swatch) 50%, var(--night-swatch) 50%);
+  box-shadow: var(--shadow-sm);
+}
+.theme-option.light::before { background: var(--day-swatch); }
+.theme-option.dark::before { background: var(--night-swatch); }
+.theme-option.selected { background: var(--color-tint); }
+.theme-option.selected .theme-option-label { color: var(--color-action); }
 .theme-option:active {
   background: var(--color-quote-bg);
 }

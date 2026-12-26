@@ -11,7 +11,12 @@
           placeholder-class="search-placeholder"
           @input="onInput"
           @confirm="onSearch"
+          @keydown.esc="$emit('update:modelValue', '')"
         />
+        <view v-if="modelValue" class="search-clear" role="button" tabindex="0" aria-label="清除搜索"
+          @mousedown.prevent @click="$emit('update:modelValue', '')" @keydown.enter="$emit('update:modelValue', '')">
+          <uni-icons type="clear" size="18" color="var(--color-icon-muted)" />
+        </view>
       </view>
       <view
         v-if="showButton"
@@ -49,10 +54,8 @@ const onSearch = () => {
 
 <style scoped>
 .search-bar-outer {
-  padding: 20rpx 30rpx;
-  background: var(--color-nav);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  padding: 16rpx 24rpx;
+  background: var(--color-bg);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -68,10 +71,24 @@ const onSearch = () => {
   flex: 1;
   display: flex;
   align-items: center;
-  background: var(--color-input-bg);
+  min-width: 0;
+  min-height: 44px;
+  background: var(--color-card-solid);
   border-radius: 999rpx;
   padding: 0 24rpx;
-  box-shadow: inset 0 2rpx 6rpx rgba(0, 0, 0, 0.03);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  transition: box-shadow .2s ease;
+}
+.search-input-wrapper:focus-within {
+  box-shadow: inset 0 0 0 1px var(--color-primary), 0 0 0 5rpx var(--color-ring);
+}
+.search-clear {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 100%;
+  margin-right: -20rpx;
+  animation: jelly .2s var(--ease-settle);
 }
 
 .search-icon {
@@ -79,6 +96,7 @@ const onSearch = () => {
 }
 
 .search-input {
+  min-width: 0;
   flex: 1;
   height: 100%;
   font-size: 28rpx;
@@ -90,8 +108,10 @@ const onSearch = () => {
 }
 
 .search-btn {
+  min-height: 44px;
+  transition: transform .22s var(--ease-jelly);
   padding: 0 32rpx;
-  background: var(--gradient-primary);
+  background: var(--gradient-action);
   border-radius: 999rpx;
   display: flex;
   align-items: center;
