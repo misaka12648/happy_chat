@@ -93,6 +93,7 @@ npm run build        # 前端 H5 生产构建 → frontend/dist
 | `npm run test:mongo` | 验证 MongoDB 连通 |
 | `node frontend/gen_icons.js` | 重新生成 TabBar 图标 |
 | `npm run deploy -- --check` | 核对 SSH、源站与公网首页、健康接口，不发布文件 |
+| `npm run deploy -- --verify` | 用本机上一次 H5 构建产物逐文件复核公网，不重新发布 |
 | `npm run deploy` | 从已推送至 `origin/main` 的干净版本构建并发布 H5 |
 | `npm run rollback -- <备份ID>` | 按发布回执中的 `Rollback ID` 恢复 H5 |
 

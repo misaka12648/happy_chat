@@ -13,7 +13,7 @@ const run = (cmd, args, options) => execFileSync(cmd, args, {
   cwd: root, maxBuffer: 64 * 1024 * 1024, ...options
 });
 const git = (...args) => run('git', args).toString().trim();
-const fetchFile = route => run('curl', ['-fsS', '--retry', '2', '--max-time', '30', `https://${host}${route}`]);
+const fetchFile = route => run('curl', ['-fsS', '--retry', '3', '--retry-all-errors', '--max-time', '30', `https://${host}${route}`]);
 
 function origin(mode, version, input) {
   const dir = path.join(os.homedir(), '.ssh');
@@ -30,16 +30,16 @@ function origin(mode, version, input) {
 }
 
 function release(mode, id) {
-  if (!['deploy', 'check', 'rollback'].includes(mode)) throw Error('仅支持 npm run deploy、--check 或指定备份回滚');
+  if (!['deploy', 'check', 'verify', 'rollback'].includes(mode)) throw Error('仅支持 npm run deploy、--check、--verify 或指定备份回滚');
   if (mode === 'rollback' && !/^\d{8}T\d{12}Z$/.test(id)) throw Error('请指定发布时输出的回滚 ID');
   let version = id || 'check';
   const files = {};
-  if (mode === 'deploy') {
+  if (mode === 'deploy' || mode === 'verify') {
     version = git('rev-parse', 'HEAD');
     if (git('status', '--porcelain') || !git('ls-remote', 'origin', 'refs/heads/main').startsWith(version + '\t')) {
       throw Error('请从干净且已推送到 origin/main 的版本发布');
     }
-    run(process.platform === 'win32' ? 'cmd.exe' : 'npm', process.platform === 'win32'
+    if (mode === 'deploy') run(process.platform === 'win32' ? 'cmd.exe' : 'npm', process.platform === 'win32'
       ? ['/d', '/c', 'npm run build'] : ['run', 'build'], { stdio: 'inherit' });
     const dist = path.join(root, 'frontend/dist/build/h5');
     for (const name of fs.readdirSync(dist, { recursive: true })) {
@@ -54,7 +54,7 @@ function release(mode, id) {
       throw Error('构建期间工作区发生变化或缺少入口');
     }
   }
-  const report = origin(mode, version, gzipSync(JSON.stringify(files)));
+  const report = mode === 'verify' ? origin('check', 'check') : origin(mode, version, gzipSync(JSON.stringify(files)));
   console.log(report.trim());
   if (!report.trim().endsWith(sha(fetchFile('/')))) throw Error('公网首页与源站不一致');
   for (const [name, [expected]] of Object.entries(files)) {
@@ -64,5 +64,8 @@ function release(mode, id) {
   console.log(`https://${host}/ 公网首页和健康检查通过，逐文件校验 ${Object.keys(files).length} 项`);
 }
 
-if (require.main === module) release(process.argv[2] === '--check' ? 'check' : process.argv[2] ? 'invalid' : 'deploy');
+if (require.main === module) {
+  const option = process.argv[2];
+  release(!option ? 'deploy' : ['--check', '--verify'].includes(option) ? option.slice(2) : 'invalid');
+}
 module.exports = release;
